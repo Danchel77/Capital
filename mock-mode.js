@@ -306,6 +306,20 @@
         if (summaryMode === 'rates') window.openMarketRatesModal();
         if (summaryMode === 'edit') window.openEditDepModal('dep-1');
         if (summaryMode === 'import') window.openPdfInfoModal();
+        if (summaryMode === 'merchants') {
+          renderParsedTransactionsView(
+            'Демо.pdf',
+            ['Freshcup', 'Urban Bakery', 'Coffeehouse'].map((merchant, i) => ({
+              merchant,
+              amount: 200 + i,
+              type: 'Расход',
+              date: '2026-03-01',
+              displayDate: '01.03.2026',
+              rawDetails: i ? 'MCC 5999' : '',
+            }))
+          );
+          openMerchantReview();
+        }
         if (summaryMode === 'ai') window.openGeminiSetupModal();
       });
       if (urlParams.get('openDepositForm') === '1') {

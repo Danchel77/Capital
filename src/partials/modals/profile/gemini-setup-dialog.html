@@ -32,8 +32,8 @@
     <div class="space-y-3 text-xs leading-relaxed text-zinc-300">
       <p id="gemini-test-result" role="status"></p>
       <p>
-        Приложение разбирает выписки и считает сводки на устройстве. Финансовые данные в Gemini не
-        передаются.
+        Выписки и сводки обрабатываются на устройстве. Для спорных покупок в веб-версии можно
+        вручную отправить в Gemini названия магазинов и MCC.
       </p>
       <p>
         Кнопка отправит в Gemini только фразу «Ответь OK». Для проверки приложения Google использует
@@ -46,6 +46,9 @@
         onclick="testGeminiConnection(this)"
       >
         Проверить соединение
+      </button>
+      <button type="button" class="w-full text-zinc-300 h-11" onclick="clearMerchantMemory()">
+        Сбросить запомненные категории на устройстве
       </button>
       <button
         hidden

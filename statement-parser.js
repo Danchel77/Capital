@@ -12,49 +12,41 @@ if (window.pdfjsLib) {
 // 1. ИЗВЛЕЧЕНИЕ СЫРОГО ТЕКСТА
 // -------------------------------------------------------------
 class StatementExtractor {
-  static async extractLinesFromPDF(file) {
-    const arrayBuffer = await file.arrayBuffer();
-    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-    const allLines = [];
-
-    const Y_TOLERANCE = 3.5;
-
-    for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
-      const page = await pdf.getPage(pageNum);
-      const textContent = await page.getTextContent();
-
-      const sortedItems = textContent.items.filter(it => it.str && it.str.trim().length > 0);
-      sortedItems.sort((a, b) => {
-        if (Math.abs(a.transform[5] - b.transform[5]) > Y_TOLERANCE) {
-          return b.transform[5] - a.transform[5];
-        }
-        return a.transform[4] - b.transform[4];
-      });
-
-      let currentLine = [];
-      let currentY = null;
-
-      for (const item of sortedItems) {
-        const text = item.str.trim();
-        const y = item.transform[5];
-
-        if (currentY === null || Math.abs(y - currentY) <= Y_TOLERANCE) {
-          currentLine.push(text);
-          if (currentY === null) currentY = y;
-        } else {
-          if (currentLine.length > 0) {
-            allLines.push(currentLine.join(' '));
-          }
-          currentLine = [text];
-          currentY = y;
-        }
-      }
-      if (currentLine.length > 0) {
-        allLines.push(currentLine.join(' '));
-      }
+  static lines(items) {
+    // Сначала группируем по базовой линии, затем сортируем колонки внутри строки.
+    const fragments = items
+      .filter(item => item.str?.trim())
+      .sort((a, b) => b.transform[5] - a.transform[5]);
+    const rows = [];
+    for (const item of fragments) {
+      const row = rows.at(-1);
+      if (!row || row[0].transform[5] - item.transform[5] > 3.5) rows.push([item]);
+      else row.push(item);
     }
-
-    return allLines;
+    return rows.map(row =>
+      row
+        .sort((a, b) => a.transform[4] - b.transform[4])
+        .map(item => item.str.trim())
+        .join(' ')
+    );
+  }
+  static async extractLinesFromPDF(file) {
+    const pdf = await pdfjsLib.getDocument({
+      data: await file.arrayBuffer(),
+      isEvalSupported: false,
+    }).promise;
+    const allLines = [];
+    try {
+      for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+        const page = await pdf.getPage(pageNum);
+        const content = await page.getTextContent();
+        allLines.push(...this.lines(content.items));
+        page.cleanup();
+      }
+      return allLines;
+    } finally {
+      await pdf.destroy();
+    }
   }
 }
 
@@ -163,39 +155,6 @@ const UNIVERSAL_TRANSFER_KEYWORDS = [
   'bpwww',
   'брокер',
   'vb24',
-];
-
-// Общие служебные строки (шапки, подвалы документов)
-const COMMON_SERVICE_LINES = [
-  'страница',
-  'выписка по',
-  'справка о движении',
-  'входящий остаток',
-  'исходящий остаток',
-  'итого зачислений',
-  'итого списаний',
-  'итого оборотов',
-  'с уважением',
-  'руководитель департамента',
-  'начальник отдела',
-  'сопровождения кредитов',
-  'кредитов и депозитов',
-  'е.в. самохвалова',
-  'самохвалова',
-  'лицензия банка россии',
-  'генеральная лицензия',
-  'номер лицевого счёта',
-  'продолжение на',
-  'продолжение следующей',
-  'продолжение выписки',
-  'продолжение таблицы',
-  'продолжение на следующей',
-  'окончание таблицы',
-  'ао «яндекс банк»',
-  'яндекс банк',
-  'ул. садовническая',
-  'yabank.yandex.ru',
-  'welcome@bank.yandex.ru',
 ];
 
 // Утилита очистки суммы из строки в число
@@ -1597,17 +1556,20 @@ class UniversalStatementParser {
 
     // 3. Извлечение и нормализация данных каждой операции
     const transactions = [];
+    let skipped = 0;
     for (const block of blocks) {
       try {
         const tx = this._processUniversalBlock(block, layout, bankInfo);
         if (tx && tx.date && tx.amount > 0) {
           transactions.push(tx);
-        }
+        } else skipped++;
       } catch {
+        skipped++;
         console.warn('[UniversalStatementParser] Не удалось разобрать блок');
       }
     }
 
+    Object.defineProperty(transactions, 'skipped', { value: skipped });
     return transactions;
   }
 
@@ -1660,6 +1622,11 @@ class UniversalStatementParser {
     const maxScan = Math.min(rawLines.length, 120);
     for (let i = 0; i < maxScan; i++) {
       const line = rawLines[i].toLowerCase();
+      if (
+        /^(?:№?\d+\s+)?(?:\d{4}-\d\d-\d\d|\d\d[./-]\d\d[./-]\d{2,4})\b/.test(line.trim()) &&
+        this._hasAnyAmount(line)
+      )
+        break;
       const matches = candidateHeaderWords.filter(kw => line.includes(kw));
 
       if (
@@ -1699,10 +1666,7 @@ class UniversalStatementParser {
         while (scanIdx < maxScan) {
           const scanL = rawLines[scanIdx].toLowerCase();
           // Если строка содержит финансовую операцию (дата + сумма), прекращаем пропуск
-          if (
-            /^\s*\d{2}[./-]\d{2}[./-]\d{2,4}\b/.test(scanL) &&
-            /[\d\s\xa0]+[.,]\d{2}/.test(scanL)
-          ) {
+          if (/^\s*(?:№?\d+\s+)?(?:\d{4}-\d\d-\d\d|\d\d[./-]\d\d[./-]\d{2,4})\b/.test(scanL)) {
             break;
           }
           const scanMatches = candidateHeaderWords.filter(kw => scanL.includes(kw));
@@ -1720,7 +1684,7 @@ class UniversalStatementParser {
     if (!headerFound) {
       for (let i = 0; i < maxScan; i++) {
         const line = rawLines[i];
-        if (/\d{2}[./-]\d{2}[./-]\d{2,4}/.test(line) && /[\d\s\xa0]+[.,]\d{2}/.test(line)) {
+        if (/(?:\d{4}-\d\d-\d\d|\d\d[./-]\d\d[./-]\d{2,4})/.test(line)) {
           startIndex = i;
           break;
         }
@@ -1747,23 +1711,24 @@ class UniversalStatementParser {
    * исключая ложные совпадения с частями дат (например, "08.20" в "24.08.2026").
    */
   static _hasAnyAmount(line) {
-    if (!line) return false;
-    const amountRegex =
-      /(?:^|[^\d])([+−–—\-\u2012\u2013\u2014\u2212]?\s*[\d\s\xa0]{1,10}[.,]\d{2})(?!\s*[./-]\d{2,4})(?:\s*(?:₽|руб\.?|rub|rur|usd|\$|eur|€))?/gi;
-    let m;
-    while ((m = amountRegex.exec(line)) !== null) {
-      const rawMatch = m[1].trim();
-      const index = m.index;
-      const around = line.slice(Math.max(0, index - 2), index + rawMatch.length + 8);
-      if (/\d{2}[./-]\d{2}[./-]\d{2,4}/.test(around)) {
-        continue;
-      }
-      const val = cleanAmount(rawMatch);
-      if (!isNaN(val) && val >= 0) {
-        return true;
-      }
-    }
-    return false;
+    return this._amounts(line).length > 0;
+  }
+
+  // Даты, время и коды нельзя склеивать с суммой соседней колонки.
+  static _amounts(line) {
+    const text = line.replace(
+      /\b(?:\d{4}-\d\d-\d\d|\d\d[./-]\d\d[./-](?:\d{4}|\d\d)|\d\d?:\d\d(?::\d\d)?)\b|[mм][cс]{2}\s*:?\s*\d{4}(?!\d)/gi,
+      '|'
+    );
+    const matches = text.matchAll(
+      /(?<!\d)([+−–—‒-]?)\s*((?:\d{1,3}(?:[ \xa0\u202f]+\d{3})+|\d+)[.,]\d{2})(?!\d)\s*(₽|руб\.?|rub|rur|usd|\$|eur|€)?\s*(CR\b|DR\b)?/gi
+    );
+    return Array.from(matches, ([, sign, value, currency, marker]) => ({
+      val: cleanAmount(value),
+      hasPlus: sign === '+' || marker?.toUpperCase() === 'CR',
+      hasMinus: /[−–—‒-]/.test(sign) || marker?.toUpperCase() === 'DR',
+      isRub: /₽|руб|rur|rub/i.test(currency),
+    }));
   }
 
   /**
@@ -1784,7 +1749,7 @@ class UniversalStatementParser {
     if (bankInfo && typeof bankInfo.isTxStart === 'function') {
       try {
         const customRes = bankInfo.isTxStart(line, nextLine, currentBlock, layout);
-        if (typeof customRes === 'boolean') {
+        if (customRes === true) {
           return customRes;
         }
       } catch (e) {
@@ -1824,11 +1789,16 @@ class UniversalStatementParser {
     if (currentBlock && currentBlock.length > 0 && this._blockHasAmount(currentBlock)) {
       const hasAmt = this._hasAnyAmount(line);
       const isAuthProcessingLine =
-        /^\s*\d{2}[./-]\d{2}[./-](\d{4}|\d{2})\s+(?:\d{5,8}|[A-Za-z0-9_-]{5,10})\b/i.test(line);
+        /^\s*\d{2}[./-]\d{2}[./-](\d{4}|\d{2})\s+(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{5,10}\b/i.test(
+          line
+        );
       if (isAuthProcessingLine && !hasAmt) {
         return false;
       }
-      if (!hasAmt) {
+      if (
+        !hasAmt &&
+        !(this._hasAnyAmount(nextLine) && !/^\d{2}[./-]\d{2}[./-]|^\d{4}-\d{2}-/.test(nextLine))
+      ) {
         return false;
       }
     }
@@ -1919,7 +1889,7 @@ class UniversalStatementParser {
 
     if (layout?.headerKeywords && layout.headerKeywords.length >= 2) {
       const matchCount = layout.headerKeywords.filter(kw => l.includes(kw)).length;
-      if (matchCount >= 2 && !/\d{2}\.\d{2}\.\d{4}/.test(line)) {
+      if (matchCount >= 2 && !this._extractUniversalDate([line]) && !this._hasAnyAmount(line)) {
         return true;
       }
     }
@@ -1969,25 +1939,22 @@ class UniversalStatementParser {
     const rawMerchant =
       typeof cleanRes === 'object' && cleanRes.merchant ? cleanRes.merchant : cleanRes;
     const bankCategory = typeof cleanRes === 'object' ? cleanRes.bankCategory : null;
+    const cleaned = cleanMerchantTitle(rawMerchant) || '';
     const merchant =
-      cleanMerchantTitle(rawMerchant) ||
+      stripMerchantMetadata(cleaned) ||
       (amountInfo.type === 'Доход' ? 'Поступление средств' : 'Банковская операция');
 
     // 4. Проверяем на внутренний перевод / наличные / СБП
     const isTransfer = this._checkIfTransfer(fullText, merchant, bankInfo);
 
-    // 5. Динамическая категоризация через базу Firebase с учетом категории банка
+    // 5. Локальные правила и категория банка
     const categorySearchText = bankCategory ? `${bankCategory} ${fullText}` : fullText;
-    const category =
-      typeof StatementCategorizer !== 'undefined' &&
-      typeof StatementCategorizer.categorize === 'function'
-        ? StatementCategorizer.categorize(merchant, categorySearchText, amountInfo.type)
-        : amountInfo.type === 'Доход'
-          ? 'Другое'
-          : 'Другое';
+    const decision = StatementCategorizer.decide(merchant, categorySearchText, amountInfo.type);
+    const category = decision.category;
     const categoryIcon = getDynamicCategoryIcon(category);
 
     return {
+      decision,
       date: dateInfo.isoDate,
       displayDate: dateInfo.displayDate,
       type: amountInfo.type,
@@ -2019,7 +1986,7 @@ class UniversalStatementParser {
 
       if (
         day >= 1 &&
-        day <= 31 &&
+        day <= new Date(yearNum, month, 0).getDate() &&
         month >= 1 &&
         month <= 12 &&
         yearNum >= 2000 &&
@@ -2043,7 +2010,7 @@ class UniversalStatementParser {
 
       if (
         day >= 1 &&
-        day <= 31 &&
+        day <= new Date(yearNum, month, 0).getDate() &&
         month >= 1 &&
         month <= 12 &&
         yearNum >= 2000 &&
@@ -2068,37 +2035,12 @@ class UniversalStatementParser {
     const text = lines.join(' ');
     const lText = text.toLowerCase();
 
-    // Ищем кандидатов на сумму с 2 десятичными знаками, исключая совпадения с датами
-    const amountRegex =
-      /(?:^|[^\d])([+−–—\-\u2012\u2013\u2014\u2212]?\s*[\d\s\xa0]{1,10}[.,]\d{2})(?!\s*[./-]\d{2,4})(?:\s*(?:₽|руб\.?|rub|rur|usd|\$|eur|€))?/gi;
-
-    const candidates = [];
-    let m;
-    while ((m = amountRegex.exec(text)) !== null) {
-      const rawMatch = m[1].trim();
-      const index = m.index;
-      const around = text.slice(Math.max(0, index - 2), index + rawMatch.length + 8);
-      if (/\d{2}[./-]\d{2}[./-]\d{2,4}/.test(around)) {
-        continue;
-      }
-
-      const val = cleanAmount(rawMatch);
-      if (!isNaN(val) && val > 0) {
-        let hasPlus = rawMatch.includes('+') || /\+\s*[\d]/.test(rawMatch);
-        let hasMinus = /[−–—\-\u2012\u2013\u2014\u2212]/.test(rawMatch);
-
-        // Проверяем явные банковские кредитно-дебетовые маркеры рядом с суммой: 1250.00 DR / 500.00 CR
-        const tail = text.slice(index + rawMatch.length, index + rawMatch.length + 8);
-        if (/\bCR\b/i.test(tail)) hasPlus = true;
-        if (/\bDR\b/i.test(tail)) hasMinus = true;
-
-        const isRub = /₽|руб|rur|rub/i.test(around) || /₽|руб|rur|rub/i.test(tail);
-        candidates.push({ raw: rawMatch, val, hasPlus, hasMinus, isRub });
-      } else if (val === 0) {
-        candidates.push({ raw: rawMatch, val: 0, hasPlus: false, hasMinus: false, isRub: false });
-      }
-    }
-
+    const candidates = lines.flatMap(line => this._amounts(line));
+    if (
+      layout?.headerKeywords?.includes('остаток') &&
+      candidates.length > (layout.hasSeparateDebitCredit ? 2 : 1)
+    )
+      candidates.pop();
     if (candidates.length === 0) return null;
 
     // 1. Проверяем явные знаки + или - (CR / DR)
@@ -2114,11 +2056,11 @@ class UniversalStatementParser {
 
     // 2. Проверяем семантические маркеры в тексте
     const isIncomeKeyword =
-      /\b(зачисление|поступление|пополнение|зарплата|аванс|кэшб[еэ]к|возврат|выплата|начисление процентов|перевод от|возмещение|доход|входящий перевод)\b/i.test(
+      /(?<![а-яё])(зачисление|поступление|пополнение|зарплата|аванс|кэшб[еэ]к|возврат|выплата|начисление процентов|перевод от|возмещение|доход|входящий перевод)(?![а-яё])/i.test(
         lText
       );
     const isExpenseKeyword =
-      /\b(списание|оплата|покупка|перевод клиенту|перевод физлицу|снятие наличных|комиссия|выдача наличных|плата за|удержание|расход|исходящий перевод)\b/i.test(
+      /(?<![а-яё])(списание|оплата|покупка|перевод клиенту|перевод физлицу|снятие наличных|комиссия|выдача наличных|плата за|удержание|расход|исходящий перевод)(?![а-яё])/i.test(
         lText
       );
 
@@ -2649,99 +2591,6 @@ class UniversalStatementParser {
     };
   }
 
-  // ===========================================================
-  // ИСХОДНЫЙ СПЕЦИФИЧЕСКИЙ МЕТОД (СОХРАНЕН ДЛЯ БЫСТРОГО ПЕРЕКЛЮЧЕНИЯ)
-  // ===========================================================
-  static parse(rawLines, config) {
-    const rawBlocks = [];
-    let currentBlock = null;
-
-    for (let i = 0; i < rawLines.length; i++) {
-      const line = rawLines[i].trim();
-      if (!line) continue;
-
-      // Если встретили признак завершения таблицы или подвала документа — закрываем текущий блок транзакции
-      if (this._isTableEndOrFooter(line, config)) {
-        if (currentBlock) {
-          rawBlocks.push(currentBlock);
-          currentBlock = null;
-        }
-        continue;
-      }
-
-      if (this._isServiceLine(line, config)) continue;
-
-      const nextLine = i + 1 < rawLines.length ? rawLines[i + 1] : '';
-      if (config.isTxStart(line, nextLine, currentBlock)) {
-        if (currentBlock) rawBlocks.push(currentBlock);
-        currentBlock = [line];
-      } else if (currentBlock) {
-        // Проверяем: не содержит ли строка приклеенный подвал выписки
-        const stripped = this._stripFooterFromLine(line);
-        if (stripped) {
-          currentBlock.push(stripped);
-          if (stripped !== line) {
-            // Строка содержала начало подвала выписки — закрываем текущую транзакцию
-            rawBlocks.push(currentBlock);
-            currentBlock = null;
-          }
-        }
-      }
-    }
-    if (currentBlock) rawBlocks.push(currentBlock);
-
-    return rawBlocks.map(block => this._processBlock(block, config)).filter(Boolean);
-  }
-
-  static _processBlock(lines, config) {
-    // 1. Отсекаем строки подвала выписки, если они случайно попали в блок
-    let cleanLines = lines.filter(l => !this._isTableEndOrFooter(l, config));
-    // 2. Отсекаем любые приклеенные фрагменты подвалов в строках
-    cleanLines = cleanLines.map(l => this._stripFooterFromLine(l)).filter(l => l.trim().length > 0);
-    if (cleanLines.length === 0) return null;
-
-    // Извлекаем поля через правила конкретного банка
-    const data = config.extract(cleanLines);
-    if (!data || !data.date || !data.amount) return null;
-
-    const fullText = cleanLines.join(' ');
-    const rawMerchant = data.merchant || 'Банковская операция';
-    const merchant = cleanMerchantTitle(rawMerchant) || 'Банковская операция';
-
-    // Универсальная проверка на перевод / наличные
-    const isTransfer = this._checkIfTransfer(fullText, merchant, config);
-
-    // Нормализация даты в YYYY-MM-DD
-    let isoDate = data.date;
-    if (data.date.includes('.')) {
-      const [d, m, y] = data.date.split('.');
-      isoDate = `${y.length === 2 ? '20' + y : y}-${m}-${d}`;
-    }
-
-    // Динамическая категоризация через базу Firebase
-    const categorySearch = `${data.bankCategory ? data.bankCategory + ' ' : ''}${data.hint ? data.hint + ' ' : ''}${fullText}`;
-    const category =
-      typeof StatementCategorizer !== 'undefined' &&
-      typeof StatementCategorizer.categorize === 'function'
-        ? StatementCategorizer.categorize(merchant, categorySearch, data.type)
-        : 'Другое';
-    const categoryIcon = getDynamicCategoryIcon(category);
-
-    return {
-      date: isoDate,
-      displayDate: data.date,
-      type: data.type,
-      amount: data.amount,
-      merchant: merchant,
-      category: category,
-      bankCategory: data.bankCategory || null,
-      categoryIcon: categoryIcon,
-      isTransfer: isTransfer,
-      bank: config.name,
-      rawDetails: fullText,
-    };
-  }
-
   static _checkIfTransfer(fullText, merchant, config) {
     const text = `${fullText} ${merchant}`.toLowerCase();
     const hasUniversal =
@@ -2829,15 +2678,6 @@ class UniversalStatementParser {
 
     return false;
   }
-
-  static _isServiceLine(line, config) {
-    const l = line.toLowerCase();
-    const isCommon =
-      Array.isArray(COMMON_SERVICE_LINES) && COMMON_SERVICE_LINES.some(kw => l.includes(kw));
-    const isCustom =
-      config && typeof config.isServiceLine === 'function' ? config.isServiceLine(l) : false;
-    return isCommon || isCustom;
-  }
 }
 
 /// =============================================================
@@ -2867,14 +2707,6 @@ window.openBankGuide = openBankGuide;
 window.closeBankGuide = closeBankGuide;
 
 // =============================================================
-// ФЛАГ ТЕСТИРОВАНИЯ УНИВЕРСАЛЬНОГО ПАРСЕРА
-// true  = ВСЕ выписки проходят через единый универсальный сеточный парсер (для тестирования)
-// false = используются специфические классы банков из BANK_REGISTRY с фоллбэком на универсальный парсер
-// =============================================================
-const FORCE_UNIVERSAL_PARSER = false;
-window.FORCE_UNIVERSAL_PARSER = FORCE_UNIVERSAL_PARSER;
-
-// =============================================================
 // 3. ДИСПЕТЧЕР (НАХОДИТ БАНК И ЗАПУСКАЕТ ПАРСИНГ)
 // =============================================================
 class StatementDispatcher {
@@ -2894,9 +2726,9 @@ class StatementDispatcher {
         line.includes('дата отражения') ||
         line.includes('дата проводки') ||
         line.includes('дата документа') ||
-        (/\d{2}\.\d{2}\.\d{4}/.test(line) && /[\d\s\xa0]+[.,]\d{2}/.test(line))
+        /^\s*(?:№?\d+\s+)?(?:\d{4}-\d\d-\d\d|\d\d[./-]\d\d[./-]\d{2,4})\b/.test(line)
       ) {
-        cutoffIndex = Math.max(i, 8);
+        cutoffIndex = i;
         break;
       }
     }
@@ -2908,12 +2740,12 @@ class StatementDispatcher {
    * Автоматически распознает банк из шапки или текста документа
    * даже если он отсутствует в основном реестре BANK_REGISTRY
    */
-  static detectGenericBank(preamble, rawLines) {
+  static detectGenericBank(preamble) {
     let name = 'Банк (универсальный)';
     let slug = 'generic';
     let iconKey = 'generic';
 
-    const fullHeader = (preamble + ' ' + rawLines.slice(0, 30).join(' ')).toLowerCase();
+    const fullHeader = preamble.toLowerCase();
 
     if (
       fullHeader.includes('сбербанк') ||
@@ -2970,10 +2802,9 @@ class StatementDispatcher {
       slug = 'mts';
       iconKey = 'generic';
     } else {
-      const match = rawLines
-        .slice(0, 25)
-        .join(' ')
-        .match(/(?:пао|ао|ооо|акб|кб)\s*[«"]?([^»"\n\r]{3,35}банк[а-я]*)[»"]?/i);
+      const match = preamble.match(
+        /(?:пао|ао|ооо|акб|кб)\s*[«"]?([^»"\n\r]{3,35}банк[а-я]*)[»"]?/i
+      );
       if (match && match[1]) {
         name = match[1].replace(/^[«"]+|[»"]+$/g, '').trim();
       }
@@ -2988,7 +2819,7 @@ class StatementDispatcher {
     };
   }
 
-  static parse(rawLines) {
+  static detectBank(rawLines) {
     const preamble = this.extractPreamble(rawLines);
 
     let bestBank = null;
@@ -3003,9 +2834,13 @@ class StatementDispatcher {
     }
 
     if (!bestBank || maxScore < 4) {
-      bestBank = this.detectGenericBank(preamble, rawLines);
+      bestBank = this.detectGenericBank(preamble);
     }
 
+    return bestBank;
+  }
+  static parse(rawLines) {
+    const bestBank = this.detectBank(rawLines);
     // Единый продвинутый сеточный парсер с банк-адаптером
     const transactions = UniversalStatementParser.parseUniversal(rawLines, bestBank);
 
@@ -3046,7 +2881,7 @@ async function handleStatementFilesSelected(event) {
   event.target.value = '';
 
   for (const file of pdfFiles) {
-    if (_stagedPdfFiles.some(f => f.file.name === file.name && f.file.size === file.size)) {
+    if (_stagedPdfFiles.some(f => f.file === file)) {
       continue;
     }
     const item = {
@@ -3078,13 +2913,15 @@ async function handleStatementFilesSelected(event) {
  * Рендерит миниатюру первой страницы A4 через PDF.js и определяет валидность документа
  */
 async function processSingleStagedThumbnail(item) {
+  let pdfDoc;
   try {
     if (!window.pdfjsLib) {
       item.loading = false;
       return;
     }
     const arrayBuffer = await item.file.arrayBuffer();
-    const pdfDoc = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    pdfDoc = await window.pdfjsLib.getDocument({ data: arrayBuffer, isEvalSupported: false })
+      .promise;
     if (!pdfDoc || pdfDoc.numPages < 1) {
       item.isValid = false;
       item.errorMsg = 'Пустой PDF';
@@ -3114,76 +2951,12 @@ async function processSingleStagedThumbnail(item) {
 
     // 2. Быстрый анализ текста первой страницы
     const textContent = await page.getTextContent();
-    const rawLines = [];
-    let currentLine = [];
-    let currentY = null;
-    const Y_TOLERANCE = 3.5;
-
-    for (const it of textContent.items) {
-      const str = (it.str || '').trim();
-      if (!str) continue;
-      const y = it.transform[5];
-      if (currentY === null || Math.abs(y - currentY) <= Y_TOLERANCE) {
-        currentLine.push(str);
-        if (currentY === null) currentY = y;
-      } else {
-        if (currentLine.length > 0) rawLines.push(currentLine.join(' '));
-        currentLine = [str];
-        currentY = y;
-      }
-    }
-    if (currentLine.length > 0) rawLines.push(currentLine.join(' '));
-
-    const text = rawLines.join(' ').toLowerCase();
-
-    // Определение банка через BANK_REGISTRY
-    let detectedBank = null;
-    if (window.BANK_REGISTRY && Array.isArray(window.BANK_REGISTRY)) {
-      for (const adapter of window.BANK_REGISTRY) {
-        if (typeof adapter.detect === 'function' && adapter.detect(text)) {
-          detectedBank = adapter;
-          break;
-        }
-      }
-    }
-    if (!detectedBank && typeof StatementDispatcher !== 'undefined') {
-      const generic = StatementDispatcher.detectGenericBank(text, rawLines);
-      if (generic && generic.name !== 'Банк (универсальный)') {
-        detectedBank = generic;
-      }
-    }
-
-    if (detectedBank) {
-      item.bankName = detectedBank.name;
-      item.bankIconKey = detectedBank.iconKey || detectedBank.slug || 'generic';
-    } else {
-      item.bankName = 'Выписка';
-      item.bankIconKey = 'generic';
-    }
-
-    // Проверка, является ли документ реальной финансовой выпиской
-    const hasDates = /\d{2}\.\d{2}\.\d{2,4}/.test(text);
-    const hasAmounts = /[\d\s\xa0]+[.,]\d{2}/.test(text);
-    const hasStatementKeywords =
-      text.includes('выписка') ||
-      text.includes('операци') ||
-      text.includes('движени') ||
-      text.includes('дебет') ||
-      text.includes('кредит') ||
-      text.includes('остаток') ||
-      text.includes('справка') ||
-      text.includes('платеж') ||
-      text.includes('покупк') ||
-      text.includes('счет') ||
-      text.includes('карт');
-
-    if (!hasDates || !hasAmounts || !hasStatementKeywords) {
-      item.isValid = false;
-      item.errorMsg = 'Не выписка';
-      item.bankName = 'Не выписка';
-    } else {
-      item.isValid = true;
-    }
+    const rawLines = StatementExtractor.lines(textContent.items);
+    const bank = StatementDispatcher.detectBank(rawLines);
+    item.bankName = bank.slug === 'generic' ? 'Выписка' : bank.name;
+    item.bankIconKey = bank.iconKey || bank.slug || 'generic';
+    // Первая страница может быть обложкой. Полную проверку выполняет парсер всех страниц.
+    item.isValid = true;
   } catch {
     console.warn('Не удалось создать превью выписки');
     item.isValid = false;
@@ -3191,6 +2964,7 @@ async function processSingleStagedThumbnail(item) {
     item.bankName = 'Ошибка';
   } finally {
     item.loading = false;
+    await pdfDoc?.destroy().catch(() => {});
   }
 }
 
@@ -3427,6 +3201,7 @@ async function processExtractedPdfFiles(pdfFiles) {
       blobUrl: res.blobUrl,
       bank: res.bank,
       count: res.transactions.length,
+      skipped: res.transactions.skipped,
     });
 
     res.transactions.forEach((tx, txIdx) => {
@@ -3436,6 +3211,7 @@ async function processExtractedPdfFiles(pdfFiles) {
       tx.bankIconKey = res.bank.iconKey || res.bank.slug || 'generic';
       tx.bankBadgeColor = res.bank.badgeColor;
       tx.sourceFile = res.fileName;
+      tx.fileIndex = pIdx;
       combinedTransactions.push(tx);
     });
   });
@@ -3536,23 +3312,6 @@ function extractIsoDate(val) {
 }
 
 /**
- * Нормализует строку описания/мерчанта для сравнения
- */
-function cleanMerchantForCompare(str) {
-  if (!str) return '';
-  if (
-    typeof StatementCategorizer !== 'undefined' &&
-    typeof StatementCategorizer.normalize === 'function'
-  ) {
-    return StatementCategorizer.normalize(str);
-  }
-  return String(str)
-    .toLowerCase()
-    .replace(/[^a-zа-я0-9]/gi, '')
-    .trim();
-}
-
-/**
  * Нормализует сырые строки описания операции для точной проверки идентичности
  */
 function normalizeRawDetails(str) {
@@ -3564,194 +3323,78 @@ function normalizeRawDetails(str) {
     .trim();
 }
 
-function isGenericMerchant(normStr) {
-  if (!normStr) return true;
-  const generics = [
-    'rashod',
-    'dohod',
-    'pokupka',
-    'trata',
-    'operatsiya',
-    'perevod',
-    'drugoe',
-    'oplatatovarov',
-  ];
-  return generics.some(g => normStr.includes(g));
+// Для старых импортов также убираем префиксы банка и валюту из комментария.
+function stripMerchantMetadata(cleaned) {
+  return (
+    cleaned
+      .replace(/^(?:оплата(?: по карте)?|покупка)(?: в)?\s+/i, '')
+      .replace(/(?:\s+(?:[мm][сc]{2}(?:\s*\d{4})?|rub|rur|rus|руб\.?|moscow|москва))+$/i, '')
+      .trim() || cleaned
+  );
 }
 
-/**
- * Проверяет, является ли операция дубликатом с подробной информацией.
- * Поддерживает:
- * - проверку относительно базы данных (Cache.transactions) по строгому совпадению календарного дня, суммы и типа
- * - проверку относительно ранее встреченных операций в текущем пакете файлов (seenInBatch)
- * - учет уже сопоставленных записей (matchedDbIds), чтобы 1 запись в базе не помечала 2 разные операции
- * - сопоставление сырых описаний выписки (rawDetails), предотвращающее ложные дубли одинаковых покупок одного дня (например, две оплаты метро)
- */
-function checkTransactionDuplicateWithDetails(tx, options = {}) {
-  if (!tx) return { isDuplicate: false };
-
-  const matchedDbIds = options.matchedDbIds || new Set();
-  const seenInBatch = options.seenInBatch || [];
-  const customList = Array.isArray(options) ? options : options.existingList || null;
-
-  const txAmount =
-    typeof parseAmount === 'function'
-      ? Math.abs(parseAmount(tx.amount))
-      : Math.abs(
-          parseFloat(
-            String(tx.amount || 0)
-              .replace(/\s/g, '')
-              .replace(/,/g, '.')
-          ) || 0
-        );
-
-  const rawTxType = String(tx.type || '')
-    .trim()
-    .toLowerCase();
-  const txType = rawTxType === 'доход' || rawTxType === 'income' ? 'Доход' : 'Расход';
-
-  const txIsoDate = extractIsoDate(tx.date || tx.displayDate || tx.rawDate || tx.formattedDate);
-  const txMerchant = String(tx.merchant || tx.comment || tx.description || '').trim();
-  const normTxMerchant = cleanMerchantForCompare(txMerchant);
-  const rawTx = normalizeRawDetails(
-    tx.rawDetails || tx.comment || tx.description || tx.merchant || ''
+function duplicateKey(tx) {
+  const day = extractIsoDate(tx.date || tx.displayDate || tx.rawDate || tx.formattedDate);
+  const cents = Math.round(
+    Math.abs(Number(String(tx.amount).replace(/\s/g, '').replace(',', '.'))) * 100
   );
+  if (!day || !Number.isSafeInteger(cents) || !cents) return null;
+  return [day, cents, /^(доход|income)$/i.test(tx.type) ? 'in' : 'out'].join('|');
+}
 
-  // 1. Проверка на дубликат внутри текущего пакета импортируемых файлов
-  if (seenInBatch && seenInBatch.length > 0) {
-    for (const prevTx of seenInBatch) {
-      if (!prevTx || prevTx._id === tx._id) continue;
-      const prevAmount =
-        typeof parseAmount === 'function'
-          ? Math.abs(parseAmount(prevTx.amount))
-          : Math.abs(
-              parseFloat(
-                String(prevTx.amount || 0)
-                  .replace(/\s/g, '')
-                  .replace(/,/g, '.')
-              ) || 0
-            );
-      const rawPrevType = String(prevTx.type || '')
-        .trim()
-        .toLowerCase();
-      const prevType = rawPrevType === 'доход' || rawPrevType === 'income' ? 'Доход' : 'Расход';
-
-      if (Math.abs(prevAmount - txAmount) > 0.05 || prevType !== txType) continue;
-
-      const prevIsoDate = extractIsoDate(
-        prevTx.date || prevTx.displayDate || prevTx.rawDate || prevTx.formattedDate
-      );
-      if (!prevIsoDate || !txIsoDate || prevIsoDate !== txIsoDate) continue;
-
-      const isSameFile =
-        (tx.sourceFile && prevTx.sourceFile && tx.sourceFile === prevTx.sourceFile) ||
-        (!tx.sourceFile && !prevTx.sourceFile);
-
-      const rawPrev = normalizeRawDetails(
-        prevTx.rawDetails || prevTx.comment || prevTx.description || prevTx.merchant || ''
-      );
-
-      if (isSameFile) {
-        // ВНУТРИ ОДНОЙ ВЫПИСКИ / ФАЙЛА:
-        // Банковская выписка содержит только реальные финансовые списания и поступления.
-        // Несколько одинаковых сумм в один день (например, 2 поездки на автобусе по 38 ₽, 2 чека по 200 ₽) —
-        // это раздельные реальные транзакции, и внутри одной выписки дубликатов быть не может.
-        continue;
-      } else {
-        // МЕЖДУ РАЗНЫМИ ВЫПИСКАМИ (пользователь загрузил пересекающиеся выписки):
-        if (rawTx && rawPrev && rawTx === rawPrev) {
-          return { isDuplicate: true, reason: 'Повтор в выписке' };
-        }
-        const prevNormMerchant = cleanMerchantForCompare(
-          prevTx.merchant || prevTx.comment || prevTx.description || ''
-        );
-        if (
-          normTxMerchant &&
-          prevNormMerchant &&
-          (normTxMerchant === prevNormMerchant ||
-            normTxMerchant.includes(prevNormMerchant) ||
-            prevNormMerchant.includes(normTxMerchant))
-        ) {
-          // Если есть подробные сырые строки и они явно различаются по времени/кодам, не блокируем
-          if (rawTx && rawPrev && rawTx !== rawPrev && rawTx.length > 8 && rawPrev.length > 8) {
-            // Раздельные операции
-          } else {
-            return { isDuplicate: true, reason: 'Повтор в выписке' };
-          }
-        }
-      }
-    }
-  }
-
-  // 2. Проверка относительно базы данных (Cache.transactions)
-  const allExisting =
-    customList ||
+function duplicateIndex(existing) {
+  const rows =
+    existing ||
     (typeof getAllCachedTransactionsFlat === 'function'
       ? getAllCachedTransactionsFlat()
-      : (window.Cache?.transactions || []).flatMap(m =>
-          Array.isArray(m.items) ? m.items : m.amount !== undefined ? [m] : []
-        ));
+      : (window.Cache?.transactions || []).flatMap(m => m.items || [m]));
+  const dbRows = new Map();
+  rows.forEach((row, i) => {
+    if (!row) return;
+    const key = duplicateKey(row);
+    if (!dbRows.has(key)) dbRows.set(key, []);
+    dbRows.get(key).push({ row, id: row.id || 'idx_' + i });
+  });
+  return { dbRows, batch: new Map(), matchedDbIds: new Set() };
+}
 
-  if (!allExisting || allExisting.length === 0) {
-    return { isDuplicate: false };
+function checkTransactionDuplicateWithDetails(tx, options = {}) {
+  const key = tx && duplicateKey(tx);
+  if (!key) return { isDuplicate: false };
+  const state =
+    options.index || duplicateIndex(Array.isArray(options) ? options : options.existingList);
+  const used = options.matchedDbIds || state.matchedDbIds;
+  // Порядковый номер одинаковой покупки внутри файла. При перекрытии сохраняем максимум повторов.
+  function record(t) {
+    const raw = normalizeRawDetails(t.rawDetails || t.merchant || t.comment || t.description);
+    if (!raw) return false;
+    const signature = JSON.stringify([key, t.bankSlug || t.bank || '', raw]);
+    if (!state.batch.has(signature)) state.batch.set(signature, { counts: new Map(), max: 0 });
+    const group = state.batch.get(signature);
+    const file = t.fileIndex ?? t.sourceFile;
+    const count = (group.counts.get(file) || 0) + 1;
+    group.counts.set(file, count);
+    const repeated = count <= group.max;
+    group.max = Math.max(group.max, count);
+    return repeated;
   }
-
-  for (let i = 0; i < allExisting.length; i++) {
-    const item = allExisting[i];
-    if (!item) continue;
-
-    const itemId = item.id || `idx_${i}`;
-    if (matchedDbIds.has(itemId)) continue;
-
-    const itemAmount =
-      typeof parseAmount === 'function'
-        ? Math.abs(parseAmount(item.amount))
-        : Math.abs(
-            parseFloat(
-              String(item.amount || 0)
-                .replace(/\s/g, '')
-                .replace(/,/g, '.')
-            ) || 0
-          );
-
-    const rawItemType = String(item.type || '')
-      .trim()
-      .toLowerCase();
-    const itemType = rawItemType === 'доход' || rawItemType === 'income' ? 'Доход' : 'Расход';
-
-    if (Math.abs(itemAmount - txAmount) > 0.05 || itemType !== txType) {
-      continue;
-    }
-
-    const itemIsoDate = extractIsoDate(
-      item.date || item.rawDate || item.formattedDate || item.displayDate
-    );
-    const itemComment = (
+  for (const prev of options.seenInBatch || [])
+    if (prev && prev !== tx && duplicateKey(prev) === key) record(prev);
+  if (record(tx)) return { isDuplicate: true, reason: 'Повтор в выписке' };
+  const merchant = normalizeRawDetails(tx.merchant || tx.comment || tx.description);
+  for (const { row, id } of state.dbRows.get(key) || []) {
+    if (used.has(id)) continue;
+    if (tx.bankSlug && row.bankSlug && tx.bankSlug !== row.bankSlug) continue;
+    if (tx.operationTime && row.operationTime && tx.operationTime !== row.operationTime) continue;
+    const name = normalizeRawDetails(
       typeof getTxComment === 'function'
-        ? getTxComment(item)
-        : String(item.comment || item.description || item.merchant || '')
-    ).trim();
-    const normItemComment = cleanMerchantForCompare(itemComment);
-
-    // Строгое совпадение по точному календарному дню (ISO)
-    if (itemIsoDate && txIsoDate && itemIsoDate === txIsoDate) {
-      // Если у обеих записей есть мерчант, и они абсолютно разные и длинные — это могут быть разные покупки в один день
-      const areBothDistinctMerchants =
-        normTxMerchant &&
-        normItemComment &&
-        normTxMerchant.length >= 4 &&
-        normItemComment.length >= 4 &&
-        !normTxMerchant.includes(normItemComment) &&
-        !normItemComment.includes(normTxMerchant) &&
-        !isGenericMerchant(normTxMerchant) &&
-        !isGenericMerchant(normItemComment);
-
-      if (!areBothDistinctMerchants) {
-        return { isDuplicate: true, reason: 'В базе', matchedDbId: itemId };
-      }
-    }
+        ? getTxComment(row)
+        : row.comment || row.merchant || row.description
+    );
+    if (!merchant || stripMerchantMetadata(name) !== stripMerchantMetadata(merchant)) continue;
+    used.add(id);
+    return { isDuplicate: true, reason: 'В базе', matchedDbId: id };
   }
-
   return { isDuplicate: false };
 }
 
@@ -3876,6 +3519,11 @@ function closeStatementSettingsPopup() {
 window.toggleStatementSettingsMenu = toggleStatementSettingsMenu;
 window.closeStatementSettingsPopup = closeStatementSettingsPopup;
 
+function statementMoney(value) {
+  const cents = Math.round(value * 100);
+  return formatMoney(cents / 100, !window.isPrivacyModeEnabled && cents % 100 !== 0);
+}
+
 function renderFilteredRows(transactions) {
   const output = document.getElementById('pdf-debug-output');
   if (!output) return;
@@ -3951,12 +3599,12 @@ function renderFilteredRows(transactions) {
                    onchange="toggleTxSelection('${tx._id}', this.checked)">
 
             <span class="text-xs sm:text-[13px] ${tx.isDuplicate ? 'text-zinc-400 font-medium' : 'text-zinc-100 font-semibold'} truncate leading-tight flex-1" title="${escapeHtml(tx.merchant)}">
-              ${escapeHtml(tx.merchant)}
+              ${escapeHtml(tx.merchant)} ${tx.categorySource === 'gemini' ? '<span data-model-label class="text-[10px] text-purple-400">Gemini</span>' : ''}
             </span>
           </div>
 
           <span class="text-[13px] sm:text-[14px] ${amountColor} font-mono flex-shrink-0 ml-2 whitespace-nowrap">
-            ${amountSign}${formatMoney(tx.amount)}
+            ${amountSign}${statementMoney(tx.amount)}
           </span>
         </div>
 
@@ -4059,6 +3707,12 @@ function renderParsedTransactionsView(loadedStatementsOrFileName, transactions, 
     ];
   }
 
+  const warning = document.getElementById('statement-skipped');
+  const skipped = loadedStatements.reduce((n, f) => n + (f.skipped || 0), 0);
+  warning.hidden = !skipped;
+  warning.textContent = skipped
+    ? 'Не удалось разобрать блоков: ' + skipped + '. Сверьте операции с PDF.'
+    : '';
   window._loadedStatements = loadedStatements;
   window._lastActiveBank = loadedStatements[0]?.bank || bankConfig;
   window._lastParsedFileName =
@@ -4073,20 +3727,18 @@ function renderParsedTransactionsView(loadedStatementsOrFileName, transactions, 
   const dialog = document.getElementById('pdf-debug-dialog');
   const info = document.getElementById('pdf-debug-info');
 
-  const matchedDbIds = new Set();
-  const seenInBatch = [];
+  const index = duplicateIndex();
 
   transactions.forEach((tx, idx) => {
     if (!tx._id) tx._id = 'tx_parsed_' + idx;
     if (!tx.category || tx.category === 'Не определено') {
       tx.category = StatementCategorizer.categorize(tx.merchant, tx.rawDetails, tx.type);
     }
-    const dupCheck = checkTransactionDuplicateWithDetails(tx, { matchedDbIds, seenInBatch });
+    tx.operationTime =
+      tx.rawDetails?.match(/\b(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?\b/)?.[0] || '';
+    const dupCheck = checkTransactionDuplicateWithDetails(tx, { index });
     tx.isDuplicate = dupCheck.isDuplicate;
     tx.duplicateReason = dupCheck.reason || 'В базе';
-    if (dupCheck.matchedDbId) {
-      matchedDbIds.add(dupCheck.matchedDbId);
-    }
 
     if (typeof tx.selected === 'undefined') {
       tx.selected = !tx.isDuplicate && !tx.isTransfer;
@@ -4098,10 +3750,9 @@ function renderParsedTransactionsView(loadedStatementsOrFileName, transactions, 
     if (!tx.bank) tx.bank = window._lastActiveBank?.name || 'Банк';
     if (!tx.bankIconKey)
       tx.bankIconKey = window._lastActiveBank?.iconKey || window._lastActiveBank?.slug || 'generic';
-
-    seenInBatch.push(tx);
   });
 
+  MerchantDictionary.prepare(transactions);
   window._lastParsedTransactions = transactions;
 
   // Формируем фильтр по банкам
@@ -4150,6 +3801,12 @@ function renderParsedTransactionsView(loadedStatementsOrFileName, transactions, 
   }
 
   function updateHeaderSummary() {
+    const review = document.getElementById('merchant-open');
+    if (review) {
+      const count = MerchantDictionary.groups(transactions).length;
+      review.hidden = !window.GeminiService.canTest || !count;
+      review.textContent = 'Подобрать категории с Gemini · ' + count;
+    }
     const allSelectedTxs = transactions.filter(t => t.selected);
     const totalExp = allSelectedTxs
       .filter(t => t.type === 'Расход')
@@ -4168,7 +3825,7 @@ function renderParsedTransactionsView(loadedStatementsOrFileName, transactions, 
         info.innerHTML = `
           <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold border bg-white/[0.05] text-zinc-300 border-white/[0.08] cursor-help min-w-0 max-w-[170px] sm:max-w-[280px]" title="${escapeHtml(filesTooltip)}">
             <i data-lucide="layers" class="w-3 h-3 flex-shrink-0"></i>
-            <span class="truncate">${loadedStatements.length} выписок (${escapeHtml(uniqueBankNames.join(', '))})</span>
+            <span class="truncate">${formatPlural(loadedStatements.length, 'выписка', 'выписки', 'выписок')} (${escapeHtml(uniqueBankNames.join(', '))})</span>
           </span>
           <span class="text-[11px] text-zinc-500 font-mono flex-shrink-0">
             ${transactions.length} оп.
@@ -4198,8 +3855,8 @@ function renderParsedTransactionsView(loadedStatementsOrFileName, transactions, 
     const expEl = document.getElementById('pdf-stat-exp');
     const incEl = document.getElementById('pdf-stat-inc');
     if (cntEl) cntEl.innerText = `${allSelectedTxs.length} из ${transactions.length}`;
-    if (expEl) expEl.innerText = formatMoney(totalExp);
-    if (incEl) incEl.innerText = formatMoney(totalInc);
+    if (expEl) expEl.innerText = statementMoney(totalExp);
+    if (incEl) incEl.innerText = statementMoney(totalInc);
 
     // Точный раздельный подсчет операций (для выбранного фильтра по банку)
     const currentScopeTxs =
@@ -4335,7 +3992,10 @@ function selectImportCat(txId, newCat, icon) {
     icon && icon !== 'undefined' && icon !== '' ? icon : getDynamicCategoryIcon(newCat);
   if (tx) {
     tx.category = newCat;
+    tx.categorySource = 'manual';
+    window._updateHeaderSummary?.();
     tx.categoryIcon = catIcon;
+    document.querySelector(`#card-tx-${txId} [data-model-label]`)?.remove();
     const labelEl = document.getElementById(`cat-label-${txId}`);
     if (labelEl) {
       labelEl.innerHTML = `
@@ -4381,6 +4041,7 @@ function refreshStatementImportCategories(newCategoryName, newCategoryIcon, targ
     const tx = txs.find(t => t && t._id === targetTxId);
     if (tx) {
       tx.category = newCategoryName;
+      tx.categorySource = 'manual';
       if (newCategoryIcon) tx.categoryIcon = newCategoryIcon;
     }
   }
@@ -4846,7 +4507,10 @@ async function openInAppPdfViewer(fileOrBlobUrl, fileName = 'Выписка.pdf'
       throw new Error('Библиотека PDF.js загружается, повторите через пару секунд...');
     }
 
-    _currentPdfDoc = await pdfjsLib.getDocument(pdfData).promise;
+    _currentPdfDoc = await pdfjsLib.getDocument({
+      ...(typeof pdfData === 'string' ? { url: pdfData } : { data: pdfData }),
+      isEvalSupported: false,
+    }).promise;
     _currentPdfTotalPages = _currentPdfDoc.numPages;
     _currentPdfPageNum = 1;
     _currentPdfScale = 1.0;
@@ -5197,6 +4861,8 @@ async function importSelectedTransactions() {
           amount: amt,
           date: tx.date, // YYYY-MM-DD
           category: tx.category || 'Прочее',
+          bankSlug: tx.bankSlug || '',
+          operationTime: tx.operationTime || '',
           comment: comm, // Записываем название точки в комментарий
           author: authorInfo,
           createdAt: Date.now(),
@@ -5209,7 +4875,9 @@ async function importSelectedTransactions() {
     }
 
     // Параллельная пакетная запись (занимает доли секунды)
+    const owner = MerchantDictionary.key;
     await Promise.all(batchPromises);
+    MerchantDictionary.remember(selected, owner);
 
     // Мгновенное оптимистичное обновление локального кэша и интерфейса (без ожидания сети)
     const existingFlat =
@@ -5617,6 +5285,7 @@ function applyRulesToOpenedStatement(keyword, category) {
       (normKw && full.includes(normKw))
     ) {
       t.category = category;
+      t.categorySource = 'manual';
       t.categoryIcon = finalIcon;
     }
   });
@@ -5731,7 +5400,7 @@ window.updateStmtLargeSummary = updateStmtLargeSummary;
 window.submitStatementLargeExpenses = submitStatementLargeExpenses;
 window.UniversalStatementParser = UniversalStatementParser;
 window.StatementDispatcher = StatementDispatcher;
-window.FORCE_UNIVERSAL_PARSER = FORCE_UNIVERSAL_PARSER;
+
 window.handleCardPointerDown = handleCardPointerDown;
 window.handleCardPointerMove = handleCardPointerMove;
 window.handleCardPointerUp = handleCardPointerUp;
@@ -5755,3 +5424,92 @@ window.openRulesEditorModal = openRulesEditorModal;
 window.closeRulesEditorModal = closeRulesEditorModal;
 window.addRuleFromEditor = addRuleFromEditor;
 window.deleteRuleFromEditor = deleteRuleFromEditor;
+
+function openMerchantReview() {
+  const rows = window._lastParsedTransactions;
+  const owner = MerchantDictionary.key;
+  const groups = MerchantDictionary.groups(rows);
+  if (!groups.length) return;
+  const dialog = document.getElementById('merchant-review');
+  const choices = document.getElementById('merchant-choices');
+  const send = document.getElementById('merchant-send');
+  const status = document.getElementById('merchant-status');
+  const cancel = document.getElementById('merchant-close');
+  cancel.onclick = () => dialog.close();
+  const inputs = groups.map(({ pair }) => {
+    const label = document.createElement('label');
+    label.className = 'flex items-center gap-3 min-h-11 border-b border-white/[0.05] text-sm';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.className = 'w-4 h-4 accent-white flex-shrink-0';
+    const name = document.createElement('span');
+    name.className = 'flex-1 break-all';
+    name.textContent = pair.merchant;
+    const code = document.createElement('span');
+    code.className = 'tabular-nums text-xs text-zinc-400';
+    code.textContent = pair.mcc ? 'MCC ' + pair.mcc : '';
+    label.append(input, name, code);
+    return input;
+  });
+  choices.replaceChildren(...inputs.map(input => input.parentNode));
+  const selected = () => groups.filter((_, i) => inputs[i].checked);
+  function refresh() {
+    const n = selected().length;
+    send.disabled = !n || n > 20;
+    send.textContent = n ? 'Отправить (' + n + ')' : 'Отправить';
+    status.textContent =
+      n > 20
+        ? 'За раз можно выбрать до 20 магазинов.'
+        : 'Проверьте подсказки перед импортом. Приложение запомнит принятые категории на этом устройстве.';
+  }
+  choices.onchange = refresh;
+  refresh();
+  let active = true;
+  dialog.onclose = () => {
+    active = false;
+  };
+  send.onclick = async () => {
+    if (send.disabled || !owner || owner !== MerchantDictionary.key) return;
+    const batch = selected();
+    send.disabled = true;
+    inputs.forEach(input => (input.disabled = true));
+    send.textContent = 'Определяем…';
+    status.textContent = 'Запрос отправлен. Можно закрыть окно и продолжить без подсказок.';
+    try {
+      const answers = await window.GeminiService.classify(batch.map(g => g.pair));
+      if (
+        !active ||
+        !dialog.open ||
+        rows !== window._lastParsedTransactions ||
+        owner !== MerchantDictionary.key
+      )
+        return;
+      const allowed = getActiveCategories('Расход');
+      let changed = 0;
+      for (const [i, predicted] of answers) {
+        const category = StatementCategorizer.resolve(predicted, allowed);
+        if (!category) continue;
+        for (const tx of batch[i].rows) {
+          if (tx.categorySource || !tx.selected) continue;
+          tx.category = category;
+          tx.categorySource = 'gemini';
+          tx.categoryIcon = getDynamicCategoryIcon(category);
+          changed++;
+        }
+      }
+      dialog.close();
+      renderFilteredRows(rows);
+      window._updateHeaderSummary();
+      showToast(changed ? 'Подсказки Gemini · ' + changed : 'Нет подходящих категорий');
+    } catch {
+      if (!active || !dialog.open) return;
+      inputs.forEach(input => (input.disabled = false));
+      refresh();
+      status.textContent =
+        window.GeminiService.lastError ||
+        'Не удалось получить категории. Можно продолжить без Gemini.';
+    }
+  };
+  dialog.showModal();
+}
+window.openMerchantReview = openMerchantReview;

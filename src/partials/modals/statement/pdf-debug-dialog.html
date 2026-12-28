@@ -226,6 +226,14 @@
         </span>
       </div>
 
+      <p hidden id="statement-skipped" role="status" class="text-xs text-amber-400"></p>
+      <button
+        id="merchant-open"
+        type="button"
+        hidden
+        onclick="openMerchantReview()"
+        class="w-full h-11 rounded-xl text-xs font-semibold text-purple-400 bg-purple-500/10"
+      ></button>
       <!-- Уплотненный список строк -->
       <div id="pdf-debug-output" class="space-y-1.5 select-text pb-2">
         <!-- Сюда динамически выводятся компактные строки высотой ~52px -->
@@ -254,3 +262,35 @@
     </div>
   </div>
 </div>
+<dialog
+  id="merchant-review"
+  aria-labelledby="merchant-review-title"
+  class="m-auto w-[92%] max-w-sm rounded-3xl border border-white/10 bg-[#12151C] p-0 text-white backdrop:bg-black/80"
+>
+  <div class="flex flex-col max-h-[85vh] p-5 gap-3">
+    <h3 id="merchant-review-title" class="text-base font-bold">Категории с Gemini</h3>
+    <p class="text-xs leading-relaxed text-zinc-300">
+      Отметьте только публичные названия магазинов. Google получит выбранные названия и коды MCC.
+      Исключите имена и всё, что хотите оставить в тайне.
+    </p>
+    <div id="merchant-choices" class="overflow-y-auto scrollbar-none"></div>
+    <p class="text-xs leading-relaxed text-zinc-400" id="merchant-status" role="status"></p>
+    <div class="flex gap-2">
+      <button
+        id="merchant-close"
+        type="button"
+        class="h-11 px-4 rounded-xl bg-white/[0.05] text-xs font-semibold"
+      >
+        Отмена
+      </button>
+      <button
+        id="merchant-send"
+        type="button"
+        disabled
+        class="flex-1 h-11 rounded-xl bg-white text-black text-xs font-semibold disabled:opacity-50"
+      >
+        Отправить
+      </button>
+    </div>
+  </div>
+</dialog>

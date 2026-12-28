@@ -55,7 +55,7 @@
       if (!l) return false;
       if (currentBlock && currentBlock.length > 0) {
         const isProcessingLine =
-          /^\s*\d{2}\.\d{2}\.\d{4}\s+(?:\d{5,8}|[A-Za-z0-9_-]{5,10})\b/i.test(l);
+          /^\s*\d{2}\.\d{2}\.\d{4}\s+(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{5,10}\b/i.test(l);
         if (isProcessingLine) return false;
       }
       return /^\s*\d{2}\.\d{2}\.\d{4}(?:\s+\d{2}:\d{2})?\s+[А-Яа-яЁёA-Za-z]/.test(l);

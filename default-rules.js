@@ -104,6 +104,12 @@ const DEFAULT_CATEGORY_RULES = [
   { pattern: 'бытовая техника', category: 'Маркетплейсы' },
   { pattern: 'wb', category: 'Маркетплейсы' },
   { pattern: 'вайлдберриз', category: 'Маркетплейсы' },
+  { pattern: 'wildberries', category: 'Маркетплейсы' },
+  { pattern: 'yandex market', category: 'Маркетплейсы' },
+  { pattern: 'ya market', category: 'Маркетплейсы' },
+  { pattern: 'yandex lavka', category: 'Продукты' },
+  { pattern: 'yandex eats', category: 'Кафе и рестораны' },
+  { pattern: 'yandex go', category: 'Транспорт' },
   { pattern: 'озон', category: 'Маркетплейсы' },
   { pattern: 'яндекс маркет', category: 'Маркетплейсы' },
   { pattern: 'мегамаркет', category: 'Маркетплейсы' },
@@ -348,7 +354,6 @@ class StatementCategorizer {
     5311: 'Маркетплейсы',
     5331: 'Маркетплейсы',
     5399: 'Маркетплейсы',
-    5999: 'Маркетплейсы',
     4111: 'Транспорт',
     4121: 'Транспорт',
     4131: 'Транспорт',
@@ -544,9 +549,36 @@ class StatementCategorizer {
    * 4. Главный метод классификации с многофакторным скорингом
    */
   static categorize(merchant = '', rawDetails = '', type = 'Расход') {
+    return this.decide(merchant, rawDetails, type).category;
+  }
+
+  static mcc(text) {
+    const codes = new Set(
+      Array.from(
+        String(text).matchAll(/(?<![а-яёa-z0-9])[mм][cс]{2}[:\s-]*(\d{4})(?!\d)/gi),
+        m => m[1]
+      )
+    );
+    return codes.size === 1 ? [...codes][0] : '';
+  }
+
+  static aliases = {
+    Продукты: ['Супермаркеты'],
+    Здоровье: ['Здоровье и аптеки'],
+    Жилье: ['Жильё', 'Квартира и ЖКХ'],
+    Транспорт: ['Транспорт и авто'],
+    Одежда: ['Одежда и обувь'],
+  };
+  static resolve(category, allowed) {
+    if (allowed.includes(category)) return category;
+    return this.aliases[category]?.find?.(name => allowed.includes(name));
+  }
+
+  static compiled = new WeakMap();
+  static decide(merchant = '', rawDetails = '', type = 'Расход') {
     let rawText = `${merchant} ${rawDetails}`.trim();
     if (!rawText) {
-      return type === 'Доход' ? 'Зарплата' : 'Другое';
+      return { category: 'Другое', confident: false };
     }
 
     // Очищаем стандартизированные банковские технические фразы-префиксы
@@ -577,16 +609,13 @@ class StatementCategorizer {
     const categoryScores = new Map();
     function addScore(cat, points) {
       if (!cat || !allowedCategories.includes(cat)) return;
-      categoryScores.set(cat, (categoryScores.get(cat) || 0) + points);
+      categoryScores.set(cat, Math.max(categoryScores.get(cat) || 0, points));
     }
 
     // 1. Проверка банковских MCC-кодов (только явный префикс MCC/МСС)
-    const mccMatch = rawText.match(/\b(?:mcc|мсс)[:\s]*(\d{4})\b/i);
-    if (mccMatch && mccMatch[1] && this.MCC_MAP[mccMatch[1]]) {
-      const mccCategory = this.MCC_MAP[mccMatch[1]];
-      addScore(mccCategory, 80);
-    }
-
+    const mcc = this.mcc(rawText);
+    if (type === 'Расход') addScore(this.resolve(this.MCC_MAP[mcc], allowedCategories), 80);
+    let explicit = null;
     // 2. Загрузка правил (пользовательские + системные)
     const rules = window.Cache?.categoryRules?.length
       ? window.Cache.categoryRules
@@ -595,15 +624,31 @@ class StatementCategorizer {
     // 3. Скоринг каждого правила
     for (const rule of rules) {
       if (!rule.pattern || !rule.category) continue;
-      if (!allowedCategories.includes(rule.category)) continue;
+      const localCategory = this.resolve(rule.category, allowedCategories);
+      if (!localCategory) continue;
 
-      const normPat = this.normalize(rule.pattern);
+      let entry = this.compiled.get(rule);
+      if (!entry || entry.pattern !== rule.pattern) {
+        const normPat = this.normalize(rule.pattern);
+        const patTokens = normPat.split(' ').filter(Boolean);
+        entry = {
+          pattern: rule.pattern,
+          normPat,
+          patTokens,
+          patStems: patTokens.map(t => this.stem(t)),
+        };
+        this.compiled.set(rule, entry);
+      }
+      const { normPat, patTokens, patStems } = entry;
       if (!normPat) continue;
-
-      const patTokens = normPat.split(' ').filter(Boolean);
-      const patStems = patTokens.map(t => this.stem(t));
       const patLength = normPat.length;
-      const isUserRule = !rule.isSystem;
+      const isUserRule = rule.isSystem === false;
+      if (
+        isUserRule &&
+        (' ' + normText + ' ').includes(' ' + normPat + ' ') &&
+        (!explicit || explicit.length < patLength)
+      )
+        explicit = { category: localCategory, length: patLength };
       const userBonus = isUserRule ? 25 : 0;
 
       // Проверка на стоп-слово
@@ -613,12 +658,12 @@ class StatementCategorizer {
       // 3.1. Точное совпадение многословной фразы (например "яндекс лавка", "додо пицца")
       if (patTokens.length > 1) {
         if (normText.includes(normPat)) {
-          addScore(rule.category, 70 + patLength * 4 + userBonus + stopWordPenalty);
+          addScore(localCategory, 70 + patLength * 4 + userBonus + stopWordPenalty);
           continue;
         }
         const normPatNoSpaces = normPat.replace(/\s+/g, '');
         if (normPatNoSpaces.length >= 6 && normTextNoSpaces.includes(normPatNoSpaces)) {
-          addScore(rule.category, 60 + patLength * 3 + userBonus + stopWordPenalty);
+          addScore(localCategory, 60 + patLength * 3 + userBonus + stopWordPenalty);
           continue;
         }
       }
@@ -627,7 +672,7 @@ class StatementCategorizer {
       let matchedToken = false;
       for (const t of textTokens) {
         if (t === normPat) {
-          addScore(rule.category, 50 + patLength * 2 + userBonus + stopWordPenalty);
+          addScore(localCategory, 50 + patLength * 2 + userBonus + stopWordPenalty);
           matchedToken = true;
           break;
         }
@@ -642,7 +687,7 @@ class StatementCategorizer {
         if (mainPatStem && mainPatStem.length >= 3) {
           for (const st of textStems) {
             if (st === mainPatStem) {
-              addScore(rule.category, 35 + mainPatStem.length * 2 + userBonus + stopWordPenalty);
+              addScore(localCategory, 35 + mainPatStem.length * 2 + userBonus + stopWordPenalty);
               matchedStem = true;
               break;
             }
@@ -659,7 +704,7 @@ class StatementCategorizer {
           if (t.length >= 5 && Math.abs(t.length - patLength) <= maxDist) {
             const dist = this.boundedLevenshtein(t, normPat, maxDist);
             if (dist <= maxDist) {
-              addScore(rule.category, 15 + userBonus); // Минимальный балл fallback
+              addScore(localCategory, 15 + userBonus); // Минимальный балл fallback
               break;
             }
           }
@@ -667,23 +712,14 @@ class StatementCategorizer {
       }
     }
 
-    // 4. Поиск категории с максимальным количеством баллов
-    let bestCategory = null;
-    let maxScore = 0;
-
-    for (const [cat, score] of categoryScores.entries()) {
-      if (score > maxScore) {
-        maxScore = score;
-        bestCategory = cat;
-      }
-    }
-
-    if (bestCategory && maxScore > 0) {
-      return bestCategory;
-    }
-
-    // Fallback по умолчанию
-    return allowedCategories.includes('Другое') ? 'Другое' : allowedCategories[0] || 'Другое';
+    if (explicit) return { category: explicit.category, confident: true, manual: true };
+    const [[best, score = 0] = [], [, second = 0] = []] = [...categoryScores].sort(
+      (a, b) => b[1] - a[1]
+    );
+    return {
+      category: best || (allowedCategories.includes('Прочее') ? 'Прочее' : 'Другое'),
+      confident: score >= 50 && score - second >= 20,
+    };
   }
 }
 

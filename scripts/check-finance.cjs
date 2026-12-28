@@ -160,12 +160,12 @@ test('Invalid App Check token or unsupported origin blocks the model request', a
   }
   assert.equal(sent, false);
 });
-test('Import and daily summary have no Gemini integration, even with old preferences', () => {
+test('No automatic requests from old preferences or daily summary', () => {
   for (const file of ['app.js', 'statement-parser.js', 'ui-tools.js', 'default-rules.js']) {
     const code = fs.readFileSync(file, 'utf8');
     assert.doesNotMatch(
       code,
-      /GeminiService|generateContent|useAiForStatements|capital_ai_insights_|budget_use_ai_statements|generativelanguage.googleapis.com/i
+      /generateContent|useAiForStatements|capital_ai_insights_|budget_use_ai_statements|generativelanguage.googleapis.com/i
     );
   }
   const sandbox = vm.createContext({
@@ -200,4 +200,270 @@ test('Import and daily summary have no Gemini integration, even with old prefere
     seenInBatch: [{ ...tx, _id: 'test3', sourceFile: 'Spring.pdf' }],
   });
   assert.equal(overlap.isDuplicate, true);
+});
+
+function statementEnv() {
+  const local = new Map();
+  const env = vm.createContext({
+    console,
+    auth: { currentUser: { uid: 'demo' } },
+    location: { origin: 'https://danchel77.github.io' },
+    navigator: { onLine: true },
+    addEventListener() {},
+    document: {
+      getElementById() {
+        return null;
+      },
+      addEventListener() {},
+    },
+    localStorage: {
+      getItem: key => local.get(key),
+      setItem: (key, value) => local.set(key, value),
+    },
+    Cache: {
+      settings: { useAiForStatements: true },
+      categories: {
+        expense: ['Продукты', 'Кафе и рестораны', 'Транспорт', 'Маркетплейсы', 'Другое', 'Секрет'],
+        income: ['Зарплата', 'Другое'],
+      },
+    },
+  });
+  env.window = env;
+  for (const f of [
+    'default-rules.js',
+    'gemini-service.js',
+    'statement-parser.js',
+    ...fs.readdirSync('banks').map(f => 'banks/' + f),
+  ])
+    vm.runInContext(fs.readFileSync(f, 'utf8'), env);
+  env.dict = vm.runInContext('MerchantDictionary', env);
+  return env;
+}
+test('Statement rows: dates, repeated headers, adjacent codes, signed and unsigned amounts', () => {
+  const env = statementEnv();
+  const header = 'Дата операции Описание Сумма';
+  const txs = env.StatementDispatcher.parse([
+    header,
+    '22.05.2026 12:45 Покупка COFFEESHOP MCC 5999 -123,45 RUB',
+    '23.05.2026 13:15 Пятерочка МСС 5411 2 345,00',
+    header,
+    '2026-05-24 Зачисление 7 321,00',
+    '25.05.26 Оплата BURGERSTAR 200,99',
+    '31.02.2026 Ошибка 32,00',
+  ]).transactions;
+  assert.deepEqual(
+    Array.from(txs, t => t.amount),
+    [123.45, 2345, 7321, 200.99]
+  );
+  assert.equal(txs.skipped, 1);
+  assert.equal(txs[0].merchant, 'Coffeeshop');
+  assert.equal(txs[0].decision.confident, false);
+  assert.equal(txs[1].category, 'Продукты');
+  assert.equal(txs[2].date, '2026-05-24');
+  assert.equal(txs[2].type, 'Доход');
+  assert.equal(txs[3].date, '2026-05-25');
+});
+test('Separate debit, credit and balance columns, including reverse order', () => {
+  const env = statementEnv();
+  for (const reverse of [false, true]) {
+    const rows = env.StatementDispatcher.parse([
+      'Дата операции ' + (reverse ? 'Зачисление Списание' : 'Списание Зачисление') + ' Остаток',
+      '15.06.2026 SHOPNAME 0,00 1 200,00 32 000,00',
+      '16.06.2026 BISTRO 299,00 0,00 31 701,00',
+    ]).transactions;
+    assert.deepEqual(
+      Array.from(rows, r => r.type),
+      reverse ? ['Расход', 'Доход'] : ['Доход', 'Расход']
+    );
+    assert.deepEqual(
+      Array.from(rows, r => r.amount),
+      [1200, 299]
+    );
+  }
+});
+test('Sber authorization line retained, T-Bank merchants cleaned, multiline generic rows', () => {
+  const env = statementEnv();
+  const header = 'Дата операции Описание Сумма';
+  const s = env.StatementDispatcher.parse([
+    'Сбербанк',
+    header,
+    '25.07.2026 12:37 Отдых и развлечения 1,00 1 999,00',
+    '25.07.2026 950372 KOMPANIYA AFISHA MOSCOW RUS',
+  ]);
+  assert.equal(s.bank.slug, 'sberbank');
+  assert.equal(s.transactions.length, 1);
+  assert.match(s.transactions[0].merchant, /afisha/i);
+  assert.equal(s.transactions[0].amount, 1);
+  const t = env.StatementDispatcher.parse([
+    'Т-Банк',
+    header,
+    '01.02.2026 17:30 Оплата в FRESHCUP MOSCOW RUS -199.00 RUB',
+  ]);
+  assert.equal(t.transactions[0].merchant, 'Freshcup');
+  const multi = env.StatementDispatcher.parse([
+    header,
+    '01/02/2026 Freshcup',
+    '125,00',
+    '02/02/2026 Freshcup',
+    '130,00',
+  ]);
+  assert.deepEqual(
+    Array.from(multi.transactions, r => r.amount),
+    [125, 130]
+  );
+});
+test('Duplicates use cents, time, bank and number of occurrences across overlapping files', () => {
+  const env = statementEnv();
+  const row = {
+    merchant: 'Cafe',
+    date: '2026-02-02',
+    amount: 123.01,
+    type: 'Расход',
+    bankSlug: 'tbank',
+    operationTime: '12:00',
+    sourceFile: 'one.pdf',
+  };
+  const index = env.duplicateIndex([]);
+  assert.deepEqual(
+    [0, 1, 1, 2, 2, 2].map(
+      fileIndex =>
+        env.checkTransactionDuplicateWithDetails({ ...row, fileIndex }, { index }).isDuplicate
+    ),
+    [false, true, false, true, true, false]
+  );
+  const db = env.duplicateIndex([
+    { ...row, id: '1', merchant: undefined, comment: 'Оплата в Cafe RUB' },
+  ]);
+  for (const diff of [
+    { amount: 123.02 },
+    { operationTime: '13:00' },
+    { bankSlug: 'sberbank' },
+    { merchant: 'Cafeteria' },
+    { type: 'Доход' },
+    {},
+    {},
+  ]) {
+    const result = env.checkTransactionDuplicateWithDetails({ ...row, ...diff }, { index: db });
+    if (Object.keys(diff).length) assert.equal(result.isDuplicate, false);
+  }
+  assert.equal(db.matchedDbIds.size, 1);
+});
+test('Strong and manual rules stay local. Unknowns grouped once, corrected categories only learned per account', () => {
+  const env = statementEnv();
+  const rule = env.StatementCategorizer;
+  assert.equal(rule.decide('Freshcup', 'МСС: 5411').confident, true);
+  env.Cache.categoryRules = [{ pattern: 'Freshcup', category: 'Транспорт', isSystem: false }];
+  assert.equal(rule.decide('Freshcup', 'MCC 5411').category, 'Транспорт');
+  const sample = { merchant: 'Freshcup', rawDetails: 'MCC 5999', type: 'Расход', selected: true };
+  const rows = [
+    { ...sample },
+    { ...sample },
+    { ...sample, merchant: 'Coffeehouse', decision: { confident: true } },
+    { ...sample, merchant: 'Lemonade', decision: { manual: true, confident: true } },
+  ];
+  env.dict.prepare(rows);
+  assert.equal(env.dict.groups(rows).length, 1);
+  assert.equal(env.dict.groups(rows)[0].rows.length, 2);
+  rows[0].categorySource = 'manual';
+  rows[0].category = 'Транспорт';
+  rows[1].categorySource = 'gemini';
+  rows[1].category = 'Продукты';
+  env.dict.remember(rows, env.dict.key);
+  const repeat = [{ ...sample }];
+  env.dict.prepare(repeat);
+  assert.equal(repeat[0].category, 'Транспорт');
+  assert.equal(env.dict.groups(repeat).length, 0);
+  env.auth.currentUser.uid = 'wife';
+  const other = [{ ...sample }];
+  env.dict.prepare(other);
+  assert.equal(env.dict.groups(other).length, 1);
+});
+test('Gemini receives only selected merchant and MCC plus static instructions. Suspicious labels and invalid replies rejected', async () => {
+  const env = statementEnv();
+  const sample = { merchant: 'freshcup', type: 'Расход', rawDetails: 'MCC 5999' };
+  for (const change of [
+    { merchant: 'Иван Иванов' },
+    { merchant: 'ИП Ким' },
+    { merchant: 'john@example.com' },
+    { merchant: 'Cafe 89123456789' },
+    { rawDetails: 'СБП Иван' },
+    { rawDetails: 'MCC5912' },
+    { isTransfer: true },
+    { isDuplicate: true },
+    { type: 'Доход' },
+  ])
+    assert.equal(env.merchantCandidate({ ...sample, ...change }), null);
+  let prompt = '',
+    reply = '[[0,1]]';
+  const ai = env.GeminiService;
+  ai.connection = Promise.resolve({
+    verify: async () => ({ token: 'test' }),
+    sdk: {
+      getGenerativeModel: () => ({
+        generateContent: async message => {
+          prompt = message;
+          return { response: { text: () => reply } };
+        },
+      }),
+    },
+  });
+  await assert.rejects(ai.classify([{ merchant: 'иванов', mcc: '5999' }]));
+  assert.equal(prompt, '');
+  const input = [
+    {
+      ...sample,
+      mcc: '5999',
+      amount: 234.76,
+      comment: 'Петров',
+      author: 'example',
+      date: '2026-04-04',
+    },
+  ];
+  const result = await ai.classify(input);
+  assert.equal(result.get(0), 'Кафе и рестораны');
+  assert.match(prompt, /\[\{"merchant":"freshcup","mcc":"5999"\}\]$/);
+  assert.doesNotMatch(prompt, /Секрет|Петров|234|example|2026|rawDetails/);
+  for (reply of ['[[0,99]]', '[[2,1]]', '[[0,1],[0,2]]', 'oops'])
+    await assert.rejects(ai.classify(input));
+});
+test('PDF text fragments are ordered by row then column. First page can be a cover', async () => {
+  const env = statementEnv();
+  const item = (str, x, y) => ({ str, transform: [1, 0, 0, 1, x, y] });
+  const pages = [
+    [item('Т-Банк', 20, 200)],
+    [
+      item('199,00', 300, 102),
+      item('Покупка', 75, 100),
+      item('FRESHCUP', 130, 103),
+      item('Дата операции Описание Сумма', 10, 130),
+      item('01.02.2026', 10, 100),
+    ],
+  ];
+  let destroyed = false;
+  env.pdfjsLib = {
+    getDocument: () => ({
+      promise: Promise.resolve({
+        numPages: 2,
+        getPage: i => ({ getTextContent: () => ({ items: pages[i - 1] }), cleanup() {} }),
+        destroy: () => {
+          destroyed = true;
+        },
+      }),
+    }),
+  };
+  const lines = await vm.runInContext(
+    'StatementExtractor.extractLinesFromPDF({arrayBuffer(){return new ArrayBuffer(0)}})',
+    env
+  );
+  assert.equal(lines.at(-1), '01.02.2026 Покупка FRESHCUP 199,00');
+  assert.equal(env.StatementDispatcher.parse(lines).transactions[0].amount, 199);
+  assert.ok(destroyed);
+});
+test('Local category aliases keep common shops out of Gemini', () => {
+  const env = statementEnv();
+  env.Cache.categories.expense = ['Супермаркеты', 'Транспорт и авто', 'Другое'];
+  const result = env.StatementCategorizer.decide('Пятерочка');
+  assert.equal(result.category, 'Супермаркеты');
+  assert.equal(result.confident, true);
+  assert.equal(env.StatementCategorizer.decide('Yandex Go').category, 'Транспорт и авто');
 });

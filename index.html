@@ -377,40 +377,40 @@
     ></script>
 
     <link rel="stylesheet" href="style.css?v=143" />
-    <script defer src="iconsSVG.js?v=144"></script>
-    <script defer src="bank-logos.js?v=144"></script>
-    <script defer src="default-rules.js?v=144"></script>
-    <script defer src="gemini-service.js?v=144"></script>
-    <script defer src="banks/sber.js?v=144"></script>
-    <script defer src="banks/tbank.js?v=144"></script>
-    <script defer src="banks/alfa.js?v=144"></script>
-    <script defer src="banks/vtb.js?v=144"></script>
-    <script defer src="banks/ozon.js?v=144"></script>
-    <script defer src="banks/gpb.js?v=144"></script>
-    <script defer src="banks/yandex.js?v=144"></script>
-    <script defer src="statement-parser.js?v=144"></script>
+    <script defer src="iconsSVG.js?v=145"></script>
+    <script defer src="bank-logos.js?v=145"></script>
+    <script defer src="default-rules.js?v=145"></script>
+    <script defer src="gemini-service.js?v=145"></script>
+    <script defer src="banks/sber.js?v=145"></script>
+    <script defer src="banks/tbank.js?v=145"></script>
+    <script defer src="banks/alfa.js?v=145"></script>
+    <script defer src="banks/vtb.js?v=145"></script>
+    <script defer src="banks/ozon.js?v=145"></script>
+    <script defer src="banks/gpb.js?v=145"></script>
+    <script defer src="banks/yandex.js?v=145"></script>
+    <script defer src="statement-parser.js?v=145"></script>
 
     <!-- Модули приложения -->
-    <script defer src="core.js?v=144"></script>
-    <script defer src="auth-profile.js?v=144"></script>
-    <script defer src="backup-manager.js?v=144"></script>
-    <script defer src="ui-tools.js?v=144"></script>
-    <script defer src="app-updater.js?v=144"></script>
-    <script defer src="apk-features.js?v=144"></script>
-    <script defer src="tx-categories.js?v=144"></script>
-    <script defer src="tx-analytics.js?v=144"></script>
-    <script defer src="tx-modal.js?v=144"></script>
-    <script defer src="transactions.js?v=144"></script>
-    <script defer src="moex-service.js?v=144"></script>
-    <script defer src="deposit-income.js?v=144"></script>
-    <script defer src="deposits.js?v=144"></script>
-    <script defer src="marketRates.js?v=144"></script>
-    <script defer src="broker.js?v=144"></script>
-    <script defer src="goals.js?v=144"></script>
-    <script defer src="calendar-bills.js?v=144"></script>
-    <script defer src="budget.js?v=144"></script>
-    <script defer src="mock-mode.js?v=144"></script>
-    <script defer src="app.js?v=144"></script>
+    <script defer src="core.js?v=145"></script>
+    <script defer src="auth-profile.js?v=145"></script>
+    <script defer src="backup-manager.js?v=145"></script>
+    <script defer src="ui-tools.js?v=145"></script>
+    <script defer src="app-updater.js?v=145"></script>
+    <script defer src="apk-features.js?v=145"></script>
+    <script defer src="tx-categories.js?v=145"></script>
+    <script defer src="tx-analytics.js?v=145"></script>
+    <script defer src="tx-modal.js?v=145"></script>
+    <script defer src="transactions.js?v=145"></script>
+    <script defer src="moex-service.js?v=145"></script>
+    <script defer src="deposit-income.js?v=145"></script>
+    <script defer src="deposits.js?v=145"></script>
+    <script defer src="marketRates.js?v=145"></script>
+    <script defer src="broker.js?v=145"></script>
+    <script defer src="goals.js?v=145"></script>
+    <script defer src="calendar-bills.js?v=145"></script>
+    <script defer src="budget.js?v=145"></script>
+    <script defer src="mock-mode.js?v=145"></script>
+    <script defer src="app.js?v=145"></script>
   </head>
   <body class="bg-[#0F1117] text-[#F2F4F7]" ontouchstart="">
     <!-- ============================================================
@@ -1896,8 +1896,9 @@
     </div>
 
     <p class="text-xs text-zinc-400 leading-relaxed px-0.5 mb-3 flex-shrink-0">
-      Файл остаётся на устройстве. Категории и дубли определяются локально. После подтверждения
-      выбранные операции сохранятся в облачной базе Firebase для синхронизации.
+      Файл остаётся на устройстве. В веб-версии можно отдельно отправить в Gemini выбранные названия
+      магазинов и MCC. После импорта выбранные операции сохранятся в облачной базе Firebase для
+      синхронизации.
     </p>
 
     <!-- Фаза А: Файлы еще не выбраны (пустое состояние) -->
@@ -3264,6 +3265,14 @@
         </span>
       </div>
 
+      <p hidden id="statement-skipped" role="status" class="text-xs text-amber-400"></p>
+      <button
+        id="merchant-open"
+        type="button"
+        hidden
+        onclick="openMerchantReview()"
+        class="w-full h-11 rounded-xl text-xs font-semibold text-purple-400 bg-purple-500/10"
+      ></button>
       <!-- Уплотненный список строк -->
       <div id="pdf-debug-output" class="space-y-1.5 select-text pb-2">
         <!-- Сюда динамически выводятся компактные строки высотой ~52px -->
@@ -3292,6 +3301,38 @@
     </div>
   </div>
 </div>
+<dialog
+  id="merchant-review"
+  aria-labelledby="merchant-review-title"
+  class="m-auto w-[92%] max-w-sm rounded-3xl border border-white/10 bg-[#12151C] p-0 text-white backdrop:bg-black/80"
+>
+  <div class="flex flex-col max-h-[85vh] p-5 gap-3">
+    <h3 id="merchant-review-title" class="text-base font-bold">Категории с Gemini</h3>
+    <p class="text-xs leading-relaxed text-zinc-300">
+      Отметьте только публичные названия магазинов. Google получит выбранные названия и коды MCC.
+      Исключите имена и всё, что хотите оставить в тайне.
+    </p>
+    <div id="merchant-choices" class="overflow-y-auto scrollbar-none"></div>
+    <p class="text-xs leading-relaxed text-zinc-400" id="merchant-status" role="status"></p>
+    <div class="flex gap-2">
+      <button
+        id="merchant-close"
+        type="button"
+        class="h-11 px-4 rounded-xl bg-white/[0.05] text-xs font-semibold"
+      >
+        Отмена
+      </button>
+      <button
+        id="merchant-send"
+        type="button"
+        disabled
+        class="flex-1 h-11 rounded-xl bg-white text-black text-xs font-semibold disabled:opacity-50"
+      >
+        Отправить
+      </button>
+    </div>
+  </div>
+</dialog>
 
 <!-- МОДАЛЬНОЕ ОКНО: ВСТРОЕННЫЙ ПРОСМОТРЩИК PDF (КАНВАС PDF.JS ДЛЯ APK И БРАУЗЕРА) -->
 <div
@@ -4596,8 +4637,8 @@
     <div class="space-y-3 text-xs leading-relaxed text-zinc-300">
       <p id="gemini-test-result" role="status"></p>
       <p>
-        Приложение разбирает выписки и считает сводки на устройстве. Финансовые данные в Gemini не
-        передаются.
+        Выписки и сводки обрабатываются на устройстве. Для спорных покупок в веб-версии можно
+        вручную отправить в Gemini названия магазинов и MCC.
       </p>
       <p>
         Кнопка отправит в Gemini только фразу «Ответь OK». Для проверки приложения Google использует
@@ -4610,6 +4651,9 @@
         onclick="testGeminiConnection(this)"
       >
         Проверить соединение
+      </button>
+      <button type="button" class="w-full text-zinc-300 h-11" onclick="clearMerchantMemory()">
+        Сбросить запомненные категории на устройстве
       </button>
       <button
         hidden
