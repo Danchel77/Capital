@@ -281,6 +281,10 @@ async function downloadBackupJson() {
       goalName: d.goalName || '',
       bank: d.bank || '',
       status: d.isClosed ? 'Закрыт' : d.status || 'Активен',
+      ownerUid: d.ownerUid || '',
+      ownerName: d.ownerName || '',
+      interestPayments: d.interestPayments || [],
+      interestEarned: d.interestEarned ?? null,
       isInterestCredited: !!d.isInterestCredited,
       // Алиасы для обратной совместимости
       initialAmount: Number(d.amount !== undefined ? d.amount : d.initialAmount || 0),
@@ -994,7 +998,7 @@ function renderInspectItemRow(secKey, item, actualIndex) {
       );
       const amount = amountVal.toLocaleString('ru-RU');
       const rateVal = raw.rate !== undefined ? raw.rate : raw.percent || 0;
-      const percent = rateVal ? `${rateVal}%` : '';
+      const percent = rateVal ? formatPercent(rateVal) : '';
 
       topRowLeft = `<span class="text-xs font-semibold text-white break-words">${escapeHtml(raw.name || 'Вклад')}</span>`;
       topRowRight = `<span class="text-xs font-bold text-emerald-400">${amount} ₽</span>`;
@@ -1259,6 +1263,7 @@ function isDepositDuplicate(dep, existingList) {
   return existingList.some(ex => {
     if (!ex) return false;
     if (dep.id && ex.id && dep.id === ex.id) return true;
+    if (dep.ownerUid && ex.ownerUid && dep.ownerUid !== ex.ownerUid) return false;
     const exName = String(ex.name || '')
       .trim()
       .toLowerCase();
@@ -1520,6 +1525,18 @@ async function executeBackupImport() {
           status: isClosed ? 'Закрыт' : dep.status || 'Активен',
           goalId: dep.goalId || '',
           bank: dep.bank || '',
+          ownerUid: String(dep.ownerUid || ''),
+          ownerName: String(dep.ownerName || ''),
+          interestEarned: dep.interestEarned ?? null,
+          interestPayments: Array.isArray(dep.interestPayments)
+            ? dep.interestPayments.filter(
+                p =>
+                  typeof p?.date === 'string' &&
+                  /^\d{4}-\d{2}-\d{2}$/.test(p.date) &&
+                  Number.isFinite(p.amount) &&
+                  p.amount >= 0
+              )
+            : [],
           isInterestCredited: !!dep.isInterestCredited,
           // Сохраняем и алиасы
           initialAmount: amount,

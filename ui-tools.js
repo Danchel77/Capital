@@ -808,8 +808,8 @@ function syncStatementAiToggleUI() {
       window.Cache?.settings?.useAiForStatements !== undefined
         ? window.Cache.settings.useAiForStatements
         : typeof localStorage !== 'undefined'
-          ? localStorage.getItem('budget_use_ai_statements') !== 'false'
-          : true;
+          ? localStorage.getItem('budget_use_ai_statements') === 'true'
+          : false;
     toggle.checked = !!isEnabled;
   }
 }

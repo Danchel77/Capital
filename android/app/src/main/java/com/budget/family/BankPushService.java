@@ -37,7 +37,7 @@ import java.util.regex.Pattern;
 /**
  * BankPushService
  * Background Android NotificationListenerService for intercepting bank push notifications,
- * AI classification and parsing with Google Gemini (and local regex fallback),
+ * Local classification using category rules,
  * direct background Firestore synchronization, and instant home screen widget updates.
  */
 public class BankPushService extends NotificationListenerService {
@@ -124,23 +124,11 @@ public class BankPushService extends NotificationListenerService {
 
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
 
-        // 2. Try parsing via Google Gemini API
-        PushParseResult parseResult = null;
-        String geminiApiKey = prefs.getString("gemini_api_key", "");
-        String userCategories = prefs.getString("user_categories", "[]");
-
-        if (!geminiApiKey.isEmpty()) {
-            parseResult = parseWithGemini(fullText, bankName, userCategories, geminiApiKey);
-        }
-
-        // 3. Fallback to robust local regex parser if Gemini was unavailable or offline
-        if (parseResult == null) {
-            String categoryRules = prefs.getString("category_rules", "[]");
-            parseResult = parseWithLocalFallback(title, text, bankName, categoryRules);
-        }
+        // Never forward notification text or personal API keys to a remote model.
+        PushParseResult parseResult = parseWithLocalFallback(title, text, bankName, prefs.getString("category_rules", "[]"));
 
         if (parseResult == null || !parseResult.isFinancial || parseResult.amount <= 0) {
-            Log.d(TAG, "Notification is not a valid financial transaction: " + fullText);
+            Log.d(TAG, "Notification is not a valid financial transaction");
             return;
         }
 
@@ -189,95 +177,6 @@ public class BankPushService extends NotificationListenerService {
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE
         );
         return otpPattern.matcher(text).find();
-    }
-
-    /**
-     * Parses bank notification using Google Gemini REST API.
-     */
-    private PushParseResult parseWithGemini(String fullText, String bankName, String categoriesJson, String apiKey) {
-        HttpURLConnection conn = null;
-        try {
-            String primaryModel = "gemini-2.5-flash";
-            String urlStr = "https://generativelanguage.googleapis.com/v1beta/models/" + primaryModel + ":generateContent?key=" + URLEncoder.encode(apiKey, "UTF-8");
-            URL url = new URL(urlStr);
-
-            conn = (HttpURLConnection) url.openConnection();
-            conn.setRequestMethod("POST");
-            conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
-            conn.setConnectTimeout(4000);
-            conn.setReadTimeout(4000);
-            conn.setDoOutput(true);
-
-            String systemInstruction = "Ты финансовый AI-парсер пуш-уведомлений банков РФ.\\n" +
-                "Проанализируй заголовок и текст уведомления.\\n" +
-                "Определи:\\n" +
-                "1. Это реальная финансовая транзакция (покупка, списание, зачисление, перевод), а не реклама, предложение кредита или акция?\\n" +
-                "2. Является ли это внутренним переводом между СВОИМИ счетами (в сейв, копилку, накопительный счет)?\\n" +
-                "3. Является ли это переводом другому лицу (СБП, клиенту банка)?\\n" +
-                "4. Извлеки сумму (число), тип (Расход или Доход), очисти имя магазина/мерчанта от мусора и выбери наиболее подходящую категорию из списка.\\n" +
-                "Отвечай СТРОГО валидным JSON-объектом по схеме:\\n" +
-                "{\\\"isFinancial\\\": true, \\\"amount\\\": 1250.0, \\\"type\\\": \\\"Расход\\\", \\\"merchant\\\": \\\"ВкусВилл\\\", \\\"category\\\": \\\"Продукты\\\", \\\"isInternalTransfer\\\": false, \\\"isPendingTransfer\\\": false}";
-
-            JSONObject root = new JSONObject();
-            JSONObject sysInst = new JSONObject();
-            JSONArray sysParts = new JSONArray();
-            sysParts.put(new JSONObject().put("text", systemInstruction));
-            sysInst.put("parts", sysParts);
-            root.put("systemInstruction", sysInst);
-
-            JSONArray contents = new JSONArray();
-            JSONObject contentObj = new JSONObject();
-            JSONArray parts = new JSONArray();
-            parts.put(new JSONObject().put("text", "Банк: " + bankName + "\nКатегории пользователя: " + categoriesJson + "\nТекст уведомления: \"" + fullText + "\""));
-            contentObj.put("parts", parts);
-            contents.put(contentObj);
-            root.put("contents", contents);
-
-            JSONObject genConfig = new JSONObject();
-            genConfig.put("responseMimeType", "application/json");
-            genConfig.put("temperature", 0.1);
-            root.put("generationConfig", genConfig);
-
-            byte[] bodyBytes = root.toString().getBytes(StandardCharsets.UTF_8);
-            try (OutputStream os = conn.getOutputStream()) {
-                os.write(bodyBytes);
-            }
-
-            int code = conn.getResponseCode();
-            if (code == 200) {
-                String responseBody = readStream(conn.getInputStream());
-                JSONObject jsonRes = new JSONObject(responseBody);
-                JSONArray candidates = jsonRes.optJSONArray("candidates");
-                if (candidates != null && candidates.length() > 0) {
-                    JSONObject cand = candidates.getJSONObject(0);
-                    JSONObject cContent = cand.optJSONObject("content");
-                    if (cContent != null) {
-                        JSONArray cParts = cContent.optJSONArray("parts");
-                        if (cParts != null && cParts.length() > 0) {
-                            String rawOutput = cParts.getJSONObject(0).optString("text", "{}");
-                            JSONObject parsed = new JSONObject(rawOutput);
-
-                            boolean isFin = parsed.optBoolean("isFinancial", false);
-                            double amt = parsed.optDouble("amount", 0.0);
-                            String type = parsed.optString("type", "Расход");
-                            String merchant = parsed.optString("merchant", "Операция");
-                            String category = parsed.optString("category", "Прочее");
-                            boolean isInternal = parsed.optBoolean("isInternalTransfer", false);
-                            boolean isPending = parsed.optBoolean("isPendingTransfer", false);
-
-                            if (isFin && amt > 0) {
-                                return new PushParseResult(isFin, amt, type, merchant, category, isInternal, isPending);
-                            }
-                        }
-                    }
-                }
-            }
-        } catch (Exception e) {
-            Log.w(TAG, "Gemini push parse failed, using local fallback: " + e.getMessage());
-        } finally {
-            if (conn != null) conn.disconnect();
-        }
-        return null;
     }
 
     /**

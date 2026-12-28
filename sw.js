@@ -2,7 +2,7 @@
    Семейный Бюджет — Service Worker (Offline-First)
    ========================================== */
 
-const CACHE_NAME = 'budget-pwa-v98';
+const CACHE_NAME = 'budget-pwa-v99';
 
 const STATIC_SHELL = [
   './',
@@ -16,6 +16,9 @@ const STATIC_SHELL = [
   './tx-analytics.js',
   './tx-modal.js',
   './transactions.js',
+  './deposit-income.js',
+  './marketRates.js',
+  './data/market-rates.json',
   './deposits.js',
   './broker.js',
   './moex-service.js',
@@ -114,6 +117,9 @@ self.addEventListener('fetch', event => {
     url.hostname.includes('identitytoolkit.googleapis.com') ||
     url.hostname.includes('securetoken.googleapis.com') ||
     url.hostname.includes('firebaseinstallations.googleapis.com') ||
+    url.hostname === 'iss.moex.com' ||
+    url.hostname === 'api.github.com' ||
+    url.hostname === 'raw.githubusercontent.com' ||
     request.method !== 'GET'
   ) {
     return;

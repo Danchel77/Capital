@@ -30,6 +30,7 @@ for (const file of files) {
   }
 }
 
+fs.cpSync(path.join(rootDir, 'banks'), path.join(wwwDir, 'banks'), { recursive: true });
 // Copy data/ directory
 const dataDir = path.join(rootDir, 'data');
 if (fs.existsSync(dataDir)) {

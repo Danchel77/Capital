@@ -29,58 +29,39 @@
       </button>
     </div>
 
-    <div class="space-y-3.5">
-      <div class="space-y-1.5">
-        <label class="text-[11px] text-zinc-400 block font-medium">API-ключ Google AI Studio</label>
-        <input
-          type="text"
-          id="gemini-api-key-input"
-          placeholder="AIzaSy..."
-          autocomplete="off"
-          autocorrect="off"
-          autocapitalize="off"
-          spellcheck="false"
-          onkeydown="if (event.key === 'Enter') testAndSaveGeminiKey();"
-          class="w-full bg-[#000000] border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-white/30 outline-none font-mono transition-colors"
-        />
-      </div>
-
-      <div class="flex items-center gap-2">
-        <button
-          type="button"
-          id="gemini-test-btn"
-          onclick="testAndSaveGeminiKey()"
-          class="flex-1 py-2 px-3 rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 active:scale-95 text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 shadow-sm"
-        >
-          <span id="gemini-test-btn-text">Сохранить ключ</span>
-        </button>
-        <button
-          type="button"
-          id="gemini-clear-btn"
-          onclick="deleteGeminiApiKey()"
-          class="p-2 rounded-xl bg-white/[0.04] hover:bg-rose-500/15 border border-white/[0.06] hover:border-rose-500/30 text-zinc-400 hover:text-rose-400 active:scale-95 transition-all cursor-pointer flex-shrink-0"
-          title="Удалить ключ"
-        >
-          <i data-lucide="trash-2" class="w-4 h-4"></i>
-        </button>
-      </div>
-
-      <!-- Результат проверки соединения -->
-      <div
-        id="gemini-test-result"
-        class="hidden text-[11px] px-3 py-2 rounded-xl border leading-normal"
-      ></div>
-
-      <p class="text-[10px] text-zinc-500 leading-normal">
-        Ключ хранится локально на вашем устройстве. Получить бесплатный ключ можно в
-        <a
-          href="https://aistudio.google.com/app/apikey"
-          target="_blank"
-          rel="noopener"
-          class="text-zinc-300 underline hover:text-white"
-          >Google AI Studio</a
-        >.
+    <div class="space-y-3 text-xs leading-relaxed text-zinc-300">
+      <p id="gemini-test-result" role="status"></p>
+      <p>
+        При импорте с ИИ описания и суммы операций передаются в Gemini через Firebase. Включить
+        обработку можно в окне импорта. Без связи работают локальные правила.
       </p>
+      <label class="flex items-center justify-between gap-3 py-2"
+        ><span>Совет дня по сводке доходов, трат и капитала</span
+        ><input
+          id="gemini-insights"
+          type="checkbox"
+          class="w-5 h-5 shrink-0"
+          onchange="
+            localStorage.setItem(
+              'capital_ai_insights_' + window.auth.currentUser.uid,
+              String(this.checked)
+            )
+          "
+      /></label>
+      <button
+        class="w-full rounded-xl h-11 bg-white text-black font-semibold"
+        onclick="testGeminiConnection(this)"
+      >
+        Проверить соединение
+      </button>
+      <button
+        hidden
+        id="gemini-clear-btn"
+        class="w-full text-rose-400 h-11"
+        onclick="deleteGeminiApiKey()"
+      >
+        Удалить старый личный ключ
+      </button>
     </div>
   </div>
 </div>

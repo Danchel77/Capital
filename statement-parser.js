@@ -4137,17 +4137,17 @@ async function triggerGeminiEnhancement(transactions) {
     window.Cache?.settings?.useAiForStatements !== undefined
       ? window.Cache.settings.useAiForStatements
       : typeof localStorage !== 'undefined'
-        ? localStorage.getItem('budget_use_ai_statements') !== 'false'
-        : true;
+        ? localStorage.getItem('budget_use_ai_statements') === 'true'
+        : false;
 
   if (!useAi) {
     return;
   }
 
-  // Проверяем наличие ключа в сервисе
+  // Проверяем доступность сервиса
   if (!window.GeminiService || !window.GeminiService.isAvailable()) {
     if (typeof showToast === 'function') {
-      showToast('ИИ пропущен: укажите API-ключ в Настройках. Применены правила банка.', false);
+      showToast('Gemini недоступен. Применены правила банка.', false);
     }
     return;
   }

@@ -19,7 +19,11 @@ function getBudgetStartMonthDate() {
   let minDate = null;
   const txs = Cache?.transactions || [];
   for (const t of txs) {
-    if (t.date) {
+    if (/^\d{4}-\d{2}$/.test(t.id)) {
+      const [year, month] = t.id.split('-').map(Number);
+      const date = new Date(year, month - 1, 1);
+      if (!minDate || date < minDate) minDate = date;
+    } else if (t.date) {
       const p = typeof parseAnyDate === 'function' ? parseAnyDate(t.date) : new Date(t.date);
       if (p && !isNaN(p.getTime())) {
         const m = new Date(p.getFullYear(), p.getMonth(), 1);
@@ -61,7 +65,11 @@ function getBudgetMaxMonthDate() {
   // Если есть операции будущих месяцев, позволяем листать до них
   const txs = Cache?.transactions || [];
   for (const t of txs) {
-    if (t.date) {
+    if (/^\d{4}-\d{2}$/.test(t.id)) {
+      const [year, month] = t.id.split('-').map(Number);
+      const date = new Date(year, month - 1, 1);
+      if (date > maxDate) maxDate = date;
+    } else if (t.date) {
       const p = typeof parseAnyDate === 'function' ? parseAnyDate(t.date) : new Date(t.date);
       if (p && !isNaN(p.getTime())) {
         const m = new Date(p.getFullYear(), p.getMonth(), 1);

@@ -39,19 +39,33 @@
         <span id="dep-close-amount" class="font-mono font-bold text-white tabular-nums">0 ₽</span>
       </div>
       <div class="flex justify-between items-center text-xs">
-        <span class="text-zinc-400">Начисленные проценты:</span>
+        <span class="text-zinc-400">Прогноз за срок:</span>
         <span id="dep-close-interest" class="font-mono font-bold text-emerald-400 tabular-nums"
           >+0 ₽</span
         >
       </div>
       <div class="pt-2 border-t border-white/[0.06] flex justify-between items-center text-xs">
-        <span class="text-zinc-200 font-semibold">Итого к получению:</span>
+        <span class="text-zinc-200 font-semibold">Сумма с процентами:</span>
         <span id="dep-close-total" class="font-mono font-extrabold text-white text-sm tabular-nums"
           >0 ₽</span
         >
       </div>
     </div>
 
+    <div class="grid grid-cols-2 gap-2 text-xs text-zinc-400 mb-4">
+      <label
+        >Дата выплаты<input
+          type="date"
+          id="dep-paid-date"
+          class="w-full bg-white/5 rounded-xl h-11 text-white p-2 mt-1"
+      /></label>
+      <label
+        >Последняя выплата, ₽<input
+          inputmode="decimal"
+          id="dep-paid-amount"
+          class="w-full bg-white/5 rounded-xl h-11 text-white p-2 mt-1"
+      /></label>
+    </div>
     <!-- Кнопки действий -->
     <div class="flex items-center gap-2">
       <button

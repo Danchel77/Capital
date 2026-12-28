@@ -561,6 +561,7 @@ function toggleForm(containerId, btnId, btnText, formId, type) {
   if (!formContainer.classList.contains('hidden')) {
     const form = document.getElementById(formId);
     if (form) form.reset();
+    if (formId === 'deposit-form') fillDepositOwner('dep-owner');
 
     if (type === 'tx' && typeof addTxRow === 'function') {
       const list = document.getElementById('tx-items-list');

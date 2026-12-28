@@ -981,7 +981,7 @@ async function submitAction(btnId, table, data) {
       if (idx !== -1) Cache.deposits[idx] = { ...Cache.deposits[idx], ...data, id: targetId };
     } else {
       const optId = `opt_dep_${Date.now()}`;
-      Cache.deposits.unshift({ ...data, id: optId });
+      Cache.deposits.unshift(...processDeposits([{ ...data, id: optId }]));
     }
     markTabsDirty();
     if (typeof renderDeposits === 'function') renderDeposits();
@@ -1209,8 +1209,8 @@ window.isPrivacyModeEnabled = (function () {
   }
 })();
 
-const EYE_SVG_OPEN = `<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0z"/><circle cx="12" cy="12" r="3"/></svg>`;
-const EYE_SVG_CLOSED = `<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><line x1="2" y1="2" x2="22" y2="22"/></svg>`;
+const EYE_SVG_OPEN = `<svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0z"/><circle cx="12" cy="12" r="3"/></svg>`;
+const EYE_SVG_CLOSED = `<svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><line x1="2" y1="2" x2="22" y2="22"/></svg>`;
 
 function updatePrivacyModeUI() {
   const isPrivate = !!window.isPrivacyModeEnabled;
@@ -1228,11 +1228,11 @@ function updatePrivacyModeUI() {
   if (toggleBtn) {
     if (isPrivate) {
       toggleBtn.classList.add('bg-white/10', 'border-white/20', 'text-white', 'shadow-sm');
-      toggleBtn.classList.remove('bg-white/[0.04]', 'border-white/[0.06]', 'text-zinc-400');
+      toggleBtn.classList.remove('bg-[#151821]', 'border-white/[0.08]', 'text-zinc-400');
       toggleBtn.title = 'Показать суммы';
     } else {
       toggleBtn.classList.remove('bg-white/10', 'border-white/20', 'text-white', 'shadow-sm');
-      toggleBtn.classList.add('bg-white/[0.04]', 'border-white/[0.06]', 'text-zinc-400');
+      toggleBtn.classList.add('bg-[#151821]', 'border-white/[0.08]', 'text-zinc-400');
       toggleBtn.title = 'Скрыть суммы';
     }
   }
@@ -1291,7 +1291,12 @@ function togglePrivacyMode() {
   if (currentTab === 'budget' && typeof renderBudgetTab === 'function') renderBudgetTab();
   else if (currentTab === 'transactions' && typeof renderTransactions === 'function')
     renderTransactions();
-  else if (currentTab === 'deposits' && typeof renderDeposits === 'function') renderDeposits();
+  else if (currentTab === 'capital') {
+    if (document.getElementById('capital-deposits-view')?.classList.contains('hidden'))
+      renderBroker();
+    else renderDeposits();
+    updateCapitalSummaryHeader();
+  } else if (currentTab === 'deposits' && typeof renderDeposits === 'function') renderDeposits();
   else if (currentTab === 'broker' && typeof renderBroker === 'function') renderBroker();
 }
 
@@ -1511,7 +1516,7 @@ function formatSumInput(el) {
   if (val) {
     const parts = val.split('.');
     parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-    el.value = parts.join('.');
+    el.value = parts.join(el.id?.endsWith('dep-rate') ? ',' : '.');
   }
 }
 

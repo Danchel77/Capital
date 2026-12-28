@@ -17,14 +17,7 @@ function processDeposits(deposits) {
             ? dep.initialAmount
             : dep.currentAmount || 0
       ) || 0;
-    const rate =
-      parseFloat(
-        dep.rate !== undefined
-          ? dep.rate
-          : dep.percent !== undefined
-            ? dep.percent
-            : dep.interestRate || 0
-      ) || 0;
+    const rate = getUnformattedVal(dep.rate ?? dep.percent ?? dep.interestRate ?? 0);
 
     const rawStart = dep.startDate || dep.rawStart;
     const startDate = rawStart
@@ -57,14 +50,18 @@ function processDeposits(deposits) {
     const totalDays = Math.max(1, Math.round((endDate - startDate) / 86400000));
     const daysPassed = isClosed
       ? totalDays
-      : Math.max(0, Math.min(Math.round((new Date() - startDate) / 86400000), totalDays));
+      : Math.max(0, Math.min(Math.round((today - startDate) / 86400000), totalDays));
     const durationStr = getDepositDurationStr(startDate, endDate);
 
-    const totalExpectedInterest = Math.round(totalDays * ((amount * (rate / 100)) / 365));
-    const currentInterest = Math.round(daysPassed * ((amount * (rate / 100)) / 365));
+    const totalExpectedInterest = depositInterest(amount, rate, startDate, endDate);
+    const currentInterest = depositInterest(amount, rate, startDate, today > end ? end : today);
     const monthlyInterest = (amount * (rate / 100)) / 12;
 
     return {
+      ownerUid: dep.ownerUid || '',
+      ownerName: dep.ownerName || '',
+      interestPayments: Array.isArray(dep.interestPayments) ? dep.interestPayments : [],
+      interestEarned: dep.interestEarned ?? null,
       id: dep.id,
       name: dep.name || 'Вклад',
       bank: dep.bank || '',
@@ -100,6 +97,7 @@ const BANK_NAMES_LIST = [
   'Россельхозбанк',
   'Яндекс Банк',
   'Ozon Банк',
+  'ВБ Банк',
   'Банк Санкт-Петербург',
   'Банк Уралсиб',
   'МТС Банк',
@@ -358,11 +356,12 @@ function updateDepositsBadge() {
 }
 
 function renderDeposits() {
+  renderDepositIncome();
+  if (document.getElementById('deposit-form-container')?.classList.contains('hidden'))
+    fillDepositOwner('dep-owner');
   const data = Cache.deposits || [];
   const listEl = document.getElementById('deposits-list');
   const totalAmountEl = document.getElementById('deposits-total-amount');
-  const monthlyInterestEl = document.getElementById('deposits-monthly-interest');
-
   const matured = data.filter(d => !d.isClosed && d.isMatured);
   const active = data.filter(d => !d.isClosed && !d.isMatured);
   const closed = data.filter(d => d.isClosed);
@@ -371,17 +370,9 @@ function renderDeposits() {
     (sum, d) => sum + (parseFloat(d.amount) || 0),
     0
   );
-  const totalMonthlyInterest = Math.round(
-    active.reduce((sum, d) => sum + (parseFloat(d.monthlyInterest) || 0), 0)
-  );
-
   if (totalAmountEl) {
     totalAmountEl.innerText = formatMoney(totalActiveAmount);
   }
-  if (monthlyInterestEl) {
-    monthlyInterestEl.innerText = `+${formatMoney(totalMonthlyInterest)}/мес`;
-  }
-
   updateDepositsBadge();
   initDepositBankSelects();
   if (typeof updateCapitalSummaryHeader === 'function') updateCapitalSummaryHeader();
@@ -439,13 +430,13 @@ function renderDeposits() {
               : `<div class="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-300 flex items-center justify-center flex-shrink-0 border border-amber-500/25"><i data-lucide="vault" class="w-4 h-4"></i></div>`;
             return `
           <div class="card bg-[#0E1016] border border-amber-500/30 rounded-2xl p-3.5 flex flex-col gap-2.5 transition-all cursor-pointer shadow-lg active:scale-[0.99]"
-               onclick="openCloseDepositModal('${dep.id}')">
+               onclick="openEditDepModal('${dep.id}')">
             <div class="flex items-start justify-between w-full gap-2">
               <div class="flex items-center gap-2.5 min-w-0">
                 ${logoHtml}
                 <div class="min-w-0">
-                  <h4 class="text-sm font-semibold text-white truncate leading-tight">${escapeHtml(dep.name)}</h4>
-                  <p class="text-[11px] text-amber-300/80 font-mono mt-0.5">Истёк ${dep.endDateStr} • ${typeof formatPercent === 'function' ? formatPercent(dep.rate) : dep.rate + '%'}</p>
+                  <h4 class="text-sm font-semibold text-white truncate leading-tight">${escapeHtml(dep.name)}${dep.ownerUid ? ' · ' + escapeHtml(depositMembers().get(dep.ownerUid) || dep.ownerName) : ''}</h4>
+                  <p class="text-[11px] text-amber-300/80 font-mono mt-0.5">Истёк ${dep.endDateStr} • ${formatPercent(dep.rate)}</p>
                 </div>
               </div>
               <button type="button"
@@ -456,7 +447,7 @@ function renderDeposits() {
             </div>
             <div class="pt-2 border-t border-white/[0.06] flex items-center justify-between text-xs">
               <span class="text-zinc-400">Вложено: <b class="font-mono text-white font-bold tabular-nums">${formatMoney(dep.amount)}</b></span>
-              <span class="text-zinc-400">Начислено: <b class="font-mono text-emerald-400 font-bold tabular-nums">+${formatMoney(dep.expectedInterest)}</b></span>
+              <span class="text-zinc-400">Прогноз: <b class="font-mono text-emerald-400 font-bold tabular-nums">+${formatMoney(dep.expectedInterest)}</b></span>
             </div>
           </div>
         `;
@@ -506,10 +497,10 @@ function renderDeposits() {
         <div class="flex justify-between items-center w-full">
           <div class="flex items-center gap-2.5 min-w-0 pr-2">
             ${logoHtml}
-            <h4 class="text-sm font-semibold text-white truncate leading-tight">${escapeHtml(dep.name)}</h4>
+            <h4 class="text-sm font-semibold text-white truncate leading-tight">${escapeHtml(dep.name)}${dep.ownerUid ? ' · ' + escapeHtml(depositMembers().get(dep.ownerUid) || dep.ownerName) : ''}</h4>
           </div>
           <div class="text-right flex-shrink-0">
-            <span class="text-[11px] font-semibold text-zinc-300 font-mono bg-white/[0.05] border border-white/[0.06] px-2 py-0.5 rounded-md">${typeof formatPercent === 'function' ? formatPercent(dep.rate) : dep.rate + '%'}</span>
+            <span class="text-[11px] font-semibold text-zinc-300 font-mono bg-white/[0.05] border border-white/[0.06] px-2 py-0.5 rounded-md">${formatPercent(dep.rate)}</span>
           </div>
         </div>
 
@@ -519,14 +510,14 @@ function renderDeposits() {
             <span class="text-base font-bold text-white font-mono tabular-nums leading-none">${formatMoney(dep.amount)}</span>
           </div>
           <div class="text-right flex-shrink-0">
-            <span class="text-sm font-bold text-emerald-400 font-mono tabular-nums leading-none">+${formatMoney(dep.currentInterest)}</span>
+            <span class="text-sm font-bold text-emerald-400 font-mono tabular-nums leading-none">+${formatMoney(dep.expectedInterest)}</span>
           </div>
         </div>
 
-        <!-- Этаж 3: Дата окончания (слева) и Ориентир дохода в месяц (справа) -->
+        <!-- Этаж 3: Дата окончания (слева) и Доход за весь срок (справа) -->
         <div class="mt-1 flex items-center justify-between w-full text-[11px] text-zinc-400 font-mono">
           <span>до ${dep.endDateStr}</span>
-          ${dep.monthlyInterest > 0 ? `<span class="tabular-nums">+${formatMoney(Math.round(dep.monthlyInterest))}/мес</span>` : ''}
+          <span class="font-sans">Прогноз за срок</span>
         </div>
 
         <!-- Этаж 4: Тонкий таймлайн (2px) -->
@@ -569,18 +560,18 @@ function renderDeposits() {
             class="card bg-[#0E1016]/60 border border-white/[0.04] rounded-2xl w-full p-3 flex items-center justify-between cursor-pointer transition-all hover:bg-[#0E1016] opacity-70 hover:opacity-100 active:scale-[0.99]"
             data-id="${dep.id}"
             data-table="Deposits"
-            onclick="openCardContextMenu(event, '${escapeHtml(dep.name)}', null, () => deleteRecord('Deposits', '${dep.id}'))"
+            onclick="openCardContextMenu(event, '${escapeHtml(dep.name)}', () => openEditDepModal('${dep.id}'), () => deleteRecord('Deposits', '${dep.id}'))"
           >
             <div class="flex items-center gap-2.5 min-w-0 pr-2">
               ${logoHtml}
               <div class="min-w-0">
-                <h4 class="text-xs font-medium text-zinc-300 truncate">${escapeHtml(dep.name)}</h4>
+                <h4 class="text-xs font-medium text-zinc-300 truncate">${escapeHtml(dep.name)}${dep.ownerUid ? ' · ' + escapeHtml(depositMembers().get(dep.ownerUid) || dep.ownerName) : ''}</h4>
                 <p class="text-[10px] text-zinc-500 mt-0.5">Закрыт ${dep.endDateStr} • ${dep.durationStr}</p>
               </div>
             </div>
             <div class="text-right flex-shrink-0">
               <p class="text-xs font-bold text-zinc-300 font-mono tabular-nums leading-tight">${formatMoney(dep.amount)}</p>
-              <p class="text-[10px] text-zinc-500 font-mono mt-0.5">+${formatMoney(dep.expectedInterest)}</p>
+              <p class="text-[10px] text-zinc-500 font-mono mt-0.5">${dep.interestPayments.length ? 'Получено ' : 'Прогноз '}${formatMoney(dep.interestPayments.length ? dep.interestPayments.reduce((sum, p) => sum + p.amount, 0) : (dep.interestEarned ?? dep.expectedInterest))}</p>
             </div>
           </div>
         `;
@@ -638,7 +629,18 @@ function submitDeposit(e) {
       ? formatDateStr(parsedEnd, 'yyyy-MM-dd')
       : formatDateStr(endRaw) || endRaw;
 
+  if (
+    !parsedStart ||
+    !parsedEnd ||
+    !(parsedStart < parsedEnd) ||
+    getUnformattedVal(document.getElementById('dep-amount')) <= 0 ||
+    getUnformattedVal(document.getElementById('dep-rate')) < 0
+  ) {
+    showToast('Проверьте сумму, ставку и даты вклада', true);
+    return;
+  }
   submitAction('dep-submit-btn', 'Deposits', {
+    ...depositOwner('dep-owner'),
     name,
     bank: selectedBank,
     amount: getUnformattedVal(document.getElementById('dep-amount')),
@@ -667,6 +669,15 @@ function openEditDepModal(id) {
   if (!dlg) return;
 
   initDepositBankSelects();
+  fillDepositOwner('edit-dep-owner', dep);
+  document.getElementById('dep-payments').replaceChildren();
+  dep.interestPayments.forEach(addInterestPayment);
+  document.getElementById('deposit-legacy').textContent =
+    dep.isClosed && !dep.interestPayments.length
+      ? 'Старая оценка ' +
+        formatMoney(dep.interestEarned ?? dep.expectedInterest) +
+        '. Введите выплаты по выписке.'
+      : '';
   document.getElementById('edit-dep-id').value = dep.id;
   setCustomBankSelectValue('edit-dep-bank', dep.bank || '');
   document.getElementById('edit-dep-name').value = dep.name || '';
@@ -724,14 +735,28 @@ async function submitEditDepModal(e) {
   const endDate = formatDateStr(endRaw) || endRaw;
 
   try {
-    await getUserCol('Deposits').doc(id).update({
-      name,
-      bank: selectedBank,
-      amount,
-      rate,
-      startDate,
-      endDate,
-    });
+    if (!startRaw || !(parseAnyDate(startRaw) < parseAnyDate(endRaw)) || rate < 0)
+      throw Error('Проверьте ставку и даты вклада');
+    const interestPayments = [...document.getElementById('dep-payments').children].map(row =>
+      readInterestPayment(row.children[0].value, row.children[1], startDate)
+    );
+    await getUserCol('Deposits')
+      .doc(id)
+      .update({
+        ...depositOwner('edit-dep-owner'),
+        interestPayments,
+        ...(interestPayments.length
+          ? { interestEarned: interestPayments.reduce((sum, p) => sum + p.amount, 0) }
+          : Cache.deposits.find(d => d.id === id)?.interestPayments?.length
+            ? { interestEarned: 0 }
+            : {}),
+        name,
+        bank: selectedBank,
+        amount,
+        rate,
+        startDate,
+        endDate,
+      });
     closeEditDepModal();
     await fetchAllData();
   } catch (err) {
@@ -775,6 +800,15 @@ function openCloseDepositModal(id) {
   const interestEl = document.getElementById('dep-close-interest');
   const totalEl = document.getElementById('dep-close-total');
 
+  const paidDate = document.getElementById('dep-paid-date');
+  paidDate.max = formatDateStr(new Date(), 'yyyy-MM-dd');
+  paidDate.value = dep.rawEnd;
+  document.getElementById('dep-paid-amount').value = String(
+    Math.max(
+      0,
+      dep.expectedInterest - dep.interestPayments.reduce((sum, p) => sum + p.amount, 0)
+    ).toFixed(2)
+  ).replace('.', ',');
   if (idInp) idInp.value = dep.id;
   if (nameEl) nameEl.innerText = dep.name || 'Вклад';
   if (amountEl) amountEl.innerText = formatMoney(dep.amount || 0);
@@ -810,16 +844,24 @@ async function submitCloseDepositModal() {
 
   try {
     const depRef = getUserCol('Deposits').doc(dep.id);
-    const interestEarned = Math.round(dep.expectedInterest || 0);
+    const payment = readInterestPayment(
+      document.getElementById('dep-paid-date').value,
+      document.getElementById('dep-paid-amount'),
+      dep.rawStart
+    );
+    const interestPayments = [...dep.interestPayments, payment];
+    const interestEarned = interestPayments.reduce((sum, p) => sum + p.amount, 0);
 
     await depRef.update({
       status: 'Закрыт',
       isClosed: true,
       interestEarned,
+      interestPayments,
       closedAt: Date.now(),
       updatedAt: Date.now(),
     });
 
+    Object.assign(dep, { interestPayments, interestEarned });
     dep.status = 'Закрыт';
     dep.isClosed = true;
     dep.isMatured = false;

@@ -322,16 +322,13 @@ async function loadUserSettings(user) {
     const enableNotifications =
       settings.enableNotifications !== undefined ? settings.enableNotifications : false;
     const notificationTime = settings.notificationTime || '10:00';
-    const geminiApiKey =
-      settings.geminiApiKey ||
-      (typeof localStorage !== 'undefined' ? localStorage.getItem('budget_gemini_api_key') : '') ||
-      '';
+    window.hasLegacyGeminiKey = !!settings.geminiApiKey;
     const useAiForStatements =
       settings.useAiForStatements !== undefined
         ? settings.useAiForStatements
         : typeof localStorage !== 'undefined'
-          ? localStorage.getItem('budget_use_ai_statements') !== 'false'
-          : true;
+          ? localStorage.getItem('budget_use_ai_statements') === 'true'
+          : false;
 
     if (!Cache) Cache = {};
     if (!Cache.settings) Cache.settings = {};
@@ -339,12 +336,6 @@ async function loadUserSettings(user) {
     Cache.settings.showPdfInfo = showPdfInfo;
     Cache.settings.enableNotifications = enableNotifications;
     Cache.settings.notificationTime = notificationTime;
-    if (geminiApiKey) {
-      Cache.settings.geminiApiKey = geminiApiKey;
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem('budget_gemini_api_key', geminiApiKey);
-      }
-    }
     Cache.settings.useAiForStatements = useAiForStatements;
 
     // Загружаем профиль пользователя
@@ -492,7 +483,7 @@ function updateHeaderProfileUI() {
 
   if (avatarEl) {
     if (typeof getAvatarHtml === 'function') {
-      avatarEl.innerHTML = getAvatarHtml(profile.avatarId, 'w-6 h-6', 'w-3.5 h-3.5');
+      avatarEl.innerHTML = getAvatarHtml(profile.avatarId, 'w-8 h-8', 'w-4 h-4');
       if (typeof lucide !== 'undefined') lucide.createIcons({ root: avatarEl });
     }
   }
@@ -1961,151 +1952,30 @@ function openSubModalFromProfile(type) {
 }
 
 function renderGeminiSettingsUI() {
-  const badgeEl = document.getElementById('gemini-status-badge');
-  const descEl = document.getElementById('gemini-status-desc');
-  const keyInput = document.getElementById('gemini-api-key-input');
-  const resultBox = document.getElementById('gemini-test-result');
-
-  const savedKey =
-    window.Cache?.settings?.geminiApiKey ||
-    (typeof localStorage !== 'undefined' ? localStorage.getItem('budget_gemini_api_key') : '') ||
-    '';
-
-  if (keyInput) {
-    keyInput.value = savedKey;
-  }
-
-  if (resultBox) {
-    resultBox.classList.add('hidden');
-    resultBox.innerHTML = '';
-  }
-
-  if (badgeEl) {
-    if (savedKey && savedKey.trim().length > 10) {
-      badgeEl.textContent = 'Ключ сохранен';
-      badgeEl.className =
-        'text-[10px] font-semibold text-zinc-300 bg-white/[0.06] border border-white/10 px-2 py-0.5 rounded-full whitespace-nowrap';
-    } else {
-      badgeEl.textContent = 'Не подключено';
-      badgeEl.className =
-        'text-[10px] font-semibold text-zinc-500 bg-white/5 border border-white/10 px-2 py-0.5 rounded-full whitespace-nowrap';
-    }
-  }
-
-  if (descEl) {
-    if (savedKey && savedKey.trim().length > 10) {
-      descEl.textContent = 'Персональный ключ Google AI Studio';
-    } else {
-      descEl.textContent = 'Очистка выписок и дедупликация';
-    }
-  }
+  document.getElementById('gemini-insights').disabled = !window.auth?.currentUser;
+  document.getElementById('gemini-clear-btn').hidden = !(
+    window.hasLegacyGeminiKey || localStorage.getItem('budget_gemini_api_key')
+  );
+  document.getElementById('gemini-insights').checked =
+    localStorage.getItem('capital_ai_insights_' + window.auth?.currentUser?.uid) === 'true';
+  document.getElementById('gemini-test-result').textContent =
+    'Firebase AI Logic · ' + window.GeminiService.primaryModel;
 }
-
-async function testAndSaveGeminiKey() {
-  const input = document.getElementById('gemini-api-key-input');
-  const btn = document.getElementById('gemini-test-btn');
-  const btnText = document.getElementById('gemini-test-btn-text');
-  const badgeEl = document.getElementById('gemini-status-badge');
-  const descEl = document.getElementById('gemini-status-desc');
-  const resultBox = document.getElementById('gemini-test-result');
-
-  const key = (input?.value || '').trim();
-
-  if (!key) {
-    if (typeof showToast === 'function') {
-      showToast('Введите API-ключ Google AI Studio', true);
-    }
-    if (input) input.focus();
-    return;
-  }
-
-  if (btn) btn.disabled = true;
-  if (btnText) btnText.textContent = 'Проверка...';
-
+async function testGeminiConnection(btn) {
+  const status = document.getElementById('gemini-test-result');
+  btn.disabled = true;
+  status.textContent = 'Проверяем соединение…';
   try {
-    const res = await window.GeminiService.testConnection(key);
-
-    if (res.ok) {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem('budget_gemini_api_key', key);
-      }
-      if (!window.Cache) window.Cache = {};
-      if (!window.Cache.settings) window.Cache.settings = {};
-      window.Cache.settings.geminiApiKey = key;
-
-      const user = window.auth?.currentUser;
-      if (user && window.db) {
-        try {
-          await window.db
-            .collection('users')
-            .doc(user.uid)
-            .set({ settings: { geminiApiKey: key } }, { merge: true });
-        } catch (dbErr) {
-          console.warn('Could not save geminiApiKey to firestore:', dbErr);
-        }
-      }
-
-      if (badgeEl) {
-        badgeEl.textContent = '● Активен';
-        badgeEl.className =
-          'text-[10px] font-semibold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full whitespace-nowrap';
-      }
-      if (descEl) {
-        descEl.textContent = `Модель ${res.model || 'Gemini'} проверена и готова к работе`;
-      }
-
-      if (resultBox) {
-        resultBox.classList.remove('hidden');
-        resultBox.className =
-          'text-[11px] px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 leading-normal flex items-center gap-1.5';
-        resultBox.innerHTML = `
-          <i data-lucide="check" class="w-3.5 h-3.5 flex-shrink-0"></i>
-          <span>Ключ проверен и сохранен. Доступ к Gemini подтвержден.</span>
-        `;
-        if (typeof lucide !== 'undefined') lucide.createIcons({ root: resultBox });
-      }
-
-      if (typeof showToast === 'function') {
-        showToast('Ключ Gemini проверен и сохранен');
-      }
-    } else {
-      if (badgeEl) {
-        badgeEl.textContent = 'Ошибка ключа';
-        badgeEl.className =
-          'text-[10px] font-semibold text-rose-400 bg-rose-500/10 border border-rose-500/20 px-2 py-0.5 rounded-full whitespace-nowrap';
-      }
-      if (resultBox) {
-        resultBox.classList.remove('hidden');
-        resultBox.className =
-          'text-[11px] px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 leading-normal flex items-start gap-1.5';
-        resultBox.innerHTML = `
-          <i data-lucide="alert-circle" class="w-3.5 h-3.5 flex-shrink-0 mt-0.5"></i>
-          <div>
-            <span class="font-semibold block">Ошибка проверки:</span>
-            <span>${escapeHtml(res.error || 'Не удалось связаться с Google AI Studio')}</span>
-          </div>
-        `;
-        if (typeof lucide !== 'undefined') lucide.createIcons({ root: resultBox });
-      }
-
-      if (typeof showToast === 'function') {
-        showToast('Ошибка проверки: ' + (res.error || 'неверный ключ'), true);
-      }
-    }
-  } catch (err) {
-    if (typeof showToast === 'function') {
-      showToast('Ошибка: ' + (err.message || 'сбой проверки'), true);
-    }
+    const model = await window.GeminiService.testConnection();
+    status.textContent = 'Соединение установлено · ' + model;
+  } catch {
+    status.textContent = window.GeminiService.lastError || 'Нет соединения';
   } finally {
-    if (btn) btn.disabled = false;
-    if (btnText) btnText.textContent = 'Проверить';
+    btn.disabled = false;
   }
 }
-
+window.testGeminiConnection = testGeminiConnection;
 async function deleteGeminiApiKey() {
-  const input = document.getElementById('gemini-api-key-input');
-  if (input) input.value = '';
-
   if (typeof localStorage !== 'undefined') {
     localStorage.removeItem('budget_gemini_api_key');
   }
@@ -2123,11 +1993,13 @@ async function deleteGeminiApiKey() {
           { settings: { geminiApiKey: window.firebase.firestore.FieldValue.delete() } },
           { merge: true }
         );
-    } catch (e) {
-      console.warn('Could not remove geminiApiKey from firestore:', e);
+    } catch {
+      showToast('Не удалось удалить ключ из профиля', true);
+      return;
     }
   }
 
+  window.hasLegacyGeminiKey = false;
   renderGeminiSettingsUI();
   if (typeof showToast === 'function') {
     showToast('API-ключ Gemini удален');
@@ -2157,7 +2029,7 @@ async function toggleStatementAiSetting(enable) {
 
   if (enable && (!window.GeminiService || !window.GeminiService.isAvailable())) {
     if (typeof showToast === 'function') {
-      showToast('Для работы ИИ укажите API-ключ в Настройках (раздел Профиль)', true);
+      showToast('Нет подключения к Gemini. Применим правила банка', true);
     }
   }
 }
@@ -2224,8 +2096,7 @@ function closeGeminiSetupModal() {
 window.openGeminiSetupModal = openGeminiSetupModal;
 window.closeGeminiSetupModal = closeGeminiSetupModal;
 window.renderGeminiSettingsUI = renderGeminiSettingsUI;
-window.testAndSaveGeminiKey = testAndSaveGeminiKey;
-window.saveGeminiApiKey = testAndSaveGeminiKey;
+
 window.deleteGeminiApiKey = deleteGeminiApiKey;
 window.toggleStatementAiSetting = toggleStatementAiSetting;
 window.toggleStatementAiInfoTooltip = toggleStatementAiInfoTooltip;

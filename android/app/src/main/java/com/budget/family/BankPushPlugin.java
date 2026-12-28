@@ -162,7 +162,7 @@ public class BankPushPlugin extends Plugin {
         String refreshToken = call.getString("refreshToken", "");
         String apiKey = call.getString("apiKey", "");
         String projectId = call.getString("projectId", "");
-        String geminiApiKey = call.getString("geminiApiKey", "");
+
         String authorName = call.getString("authorName", "Пользователь");
         String authorAvatarId = call.getString("authorAvatarId", "user");
         String categoriesJson = call.getString("categoriesJson", "[]");
@@ -176,7 +176,7 @@ public class BankPushPlugin extends Plugin {
             .putString("auth_refresh_token", refreshToken)
             .putString("firebase_api_key", apiKey)
             .putString("firebase_project_id", projectId)
-            .putString("gemini_api_key", geminiApiKey)
+            .remove("gemini_api_key")
             .putString("author_name", authorName)
             .putString("author_avatar_id", authorAvatarId)
             .putString("user_categories", categoriesJson)

@@ -1,3 +1,13 @@
+function formatQuote(price) {
+  return price > 0
+    ? Number(price).toLocaleString('ru-RU', {
+        style: 'currency',
+        currency: 'RUB',
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 8,
+      })
+    : '—';
+}
 /**
  * broker.js
  * Broker portfolio, MOEX securities, cash, trade records, and equity curve chart.
@@ -593,7 +603,7 @@ function renderMoexPortfolio() {
     cashAssets.forEach(asset => {
       const amount = Math.round(parseFloat(asset.quantity) || 0);
       const rawPct = totalValue > 0 ? (amount / totalValue) * 100 : 0;
-      const sharePct = typeof formatRate === 'function' ? formatRate(rawPct) : rawPct.toFixed(1);
+      const sharePct = formatRate(rawPct);
       html += `
         <div class="card bg-[#0E1016] hover:bg-[#12151C] border border-white/[0.06] hover:border-white/15 p-3.5 rounded-2xl flex items-center justify-between gap-3 transition-all cursor-pointer active:scale-[0.99]"
              onclick="openEditMoexAssetModal('${asset.id}')">
@@ -637,7 +647,7 @@ function renderMoexPortfolio() {
       const price = parseFloat(asset.currentPrice) || parseFloat(asset.price) || 0;
       const posValue = Math.round(qty * price);
       const rawPct = totalValue > 0 ? (posValue / totalValue) * 100 : 0;
-      const sharePct = typeof formatRate === 'function' ? formatRate(rawPct) : rawPct.toFixed(1);
+      const sharePct = formatRate(rawPct);
 
       // Честное определение фонда
       const tickerUpper = (asset.ticker || '').toUpperCase();
@@ -664,7 +674,8 @@ function renderMoexPortfolio() {
 
           <div class="text-right flex-shrink-0">
             <p class="text-[15px] font-bold text-white font-mono leading-tight">${formatMoney(posValue)}</p>
-            <p class="text-[11px] text-zinc-500 font-mono mt-0.5">${formatMoney(price)}/шт.</p>
+            <p class="text-[11px] text-zinc-500 font-mono mt-0.5">${formatQuote(price)}/шт.</p>
+ <p class="text-[10px] text-zinc-400">${asset.quotePrevious ? 'Пред. закрытие' : asset.quoteDate ? 'MOEX' : 'Оценка'} · ${asset.quoteDate ? escapeHtml(asset.quoteDate.split('-').reverse().join('.')) : 'дата неизвестна'}</p>
           </div>
         </div>
       `;
@@ -731,14 +742,18 @@ async function autoUpdateBrokerQuotesAndSnapshot(force = false) {
 
     const updatePromises = [];
     let newTotalValue = 0;
+    let previous = 0;
 
     assets.forEach(asset => {
       if (asset.type === 'cash') {
         newTotalValue += parseFloat(asset.quantity) || 0;
         return;
       }
-      const q = quotes[asset.ticker];
+      const q = quotes[String(asset.ticker).trim().toUpperCase()];
       if (q && q.price > 0) {
+        if (q.previous) previous++;
+        asset.quotePrevious = q.previous;
+        asset.quoteDate = q.asOf;
         asset.currentPrice = q.price;
         asset.changePct24h = q.changePct;
         asset.updatedAt = Date.now();
@@ -747,6 +762,8 @@ async function autoUpdateBrokerQuotesAndSnapshot(force = false) {
         updatePromises.push(
           ref.update({
             currentPrice: q.price,
+            quotePrevious: q.previous,
+            quoteDate: q.asOf,
             changePct24h: q.changePct,
             updatedAt: Date.now(),
           })
@@ -760,13 +777,16 @@ async function autoUpdateBrokerQuotesAndSnapshot(force = false) {
       await Promise.all(updatePromises);
     }
     const roundedTotal = Math.round(newTotalValue);
-    await autoRecordBrokerDailySnapshot(roundedTotal);
+    if (updatePromises.length === securities.length)
+      await autoRecordBrokerDailySnapshot(roundedTotal);
 
     const balEl = document.getElementById('broker-balance');
     if (balEl) balEl.innerText = formatMoney(roundedTotal);
 
     renderBroker();
+    return { updated: updatePromises.length, total: securities.length, previous };
   } catch (err) {
+    if (force) throw err;
     console.warn('Фоновое обновление котировок MOEX:', err);
   }
 }
@@ -787,13 +807,21 @@ async function refreshMoexQuotes() {
   showToast('Обновление котировок с Мосбиржи...', false, true);
 
   try {
-    await autoUpdateBrokerQuotesAndSnapshot(true);
-    if (typeof fetchCollection === 'function') {
-      await fetchCollection('Broker');
-      await fetchCollection('BrokerAssets');
+    const result = await autoUpdateBrokerQuotesAndSnapshot(true);
+    if (!result?.updated) {
+      showToast(
+        assets.every(a => a.type === 'cash')
+          ? 'Нет бумаг для обновления'
+          : 'MOEX не вернула котировки. Сохранены прежние цены',
+        true
+      );
+      return;
     }
-    renderBroker();
-    showToast('Котировки и оценка портфеля обновлены');
+    const { updated, total, previous } = result;
+    showToast(
+      `MOEX · обновлено ${updated} из ${total}${previous ? ' · по прошлому закрытию ' + previous : ''}`,
+      updated < total
+    );
   } catch (err) {
     console.warn('Ошибка ручного обновления котировок MOEX:', err);
     showToast('Не удалось обновить котировки Мосбиржи', true);
@@ -917,6 +945,8 @@ function openEditMoexAssetModal(assetId) {
       fullName: asset.fullName || asset.name,
       isFund: isFund,
       currentPrice: asset.currentPrice || asset.price || 0,
+      quotePrevious: !!asset.quotePrevious,
+      quoteDate: asset.quoteDate || '',
       changePct: asset.changePct24h || 0,
     };
 
@@ -931,13 +961,13 @@ function openEditMoexAssetModal(assetId) {
       document.getElementById('moex-preview-name').textContent = asset.name || asset.ticker;
       document.getElementById('moex-preview-badge').textContent = isFund ? 'БПИФ' : 'Акция';
       document.getElementById('moex-preview-price').textContent =
-        `${formatMoney(asset.currentPrice || asset.price || 0)}/шт.`;
+        `${formatQuote(asset.currentPrice || asset.price || 0)}/шт.`;
     }
 
     document.getElementById('moex-asset-qty').value = asset.quantity || 1;
     const buyInput = document.getElementById('moex-asset-buy-price');
     if (buyInput) {
-      buyInput.value = asset.buyPrice ? `${formatMoney(asset.buyPrice)}` : '';
+      buyInput.value = asset.buyPrice ? `${formatQuote(asset.buyPrice)}` : '';
     }
     if (title) title.textContent = `Редактировать ${asset.ticker}`;
   }
@@ -1032,10 +1062,14 @@ async function selectMoexSearchResult(ticker, shortName, isFund) {
   }
 
   const quote = window.MoexService ? await window.MoexService.fetchSecurityPrice(ticker) : null;
+  if (_currentSelectedMoexSecurity?.ticker !== ticker) return;
   if (quote && quote.price > 0) {
+    _currentSelectedMoexSecurity.quotePrevious = quote.previous;
+    _currentSelectedMoexSecurity.quoteDate = quote.asOf;
     _currentSelectedMoexSecurity.currentPrice = quote.price;
     _currentSelectedMoexSecurity.changePct = quote.changePct;
-    document.getElementById('moex-preview-price').textContent = `${formatMoney(quote.price)}/шт.`;
+    document.getElementById('moex-preview-price').textContent =
+      `${formatQuote(quote.price)}/шт.${quote.previous ? ' · пред. закрытие' : ''}`;
   } else {
     document.getElementById('moex-preview-price').textContent = '—';
   }
@@ -1112,6 +1146,10 @@ async function submitMoexAsset(e) {
     const buyPrice =
       typeof parseAmount === 'function' ? parseAmount(buyPriceRaw) : parseFloat(buyPriceRaw) || 0;
 
+    if (!(_currentSelectedMoexSecurity.currentPrice > 0 || buyPrice > 0)) {
+      showToast('Нет котировки. Укажите цену покупки', true);
+      return;
+    }
     deltaQty = qty - oldQty;
     assetData = {
       ticker: _currentSelectedMoexSecurity.ticker,
@@ -1119,7 +1157,9 @@ async function submitMoexAsset(e) {
       type: document.getElementById('moex-asset-type')?.value || 'stock',
       quantity: qty,
       buyPrice: buyPrice || _currentSelectedMoexSecurity.currentPrice || 0,
-      currentPrice: _currentSelectedMoexSecurity.currentPrice || 0,
+      currentPrice: _currentSelectedMoexSecurity.currentPrice || buyPrice,
+      quoteDate: _currentSelectedMoexSecurity.quoteDate || '',
+      quotePrevious: !!_currentSelectedMoexSecurity.quotePrevious,
       changePct24h: _currentSelectedMoexSecurity.changePct || 0,
       updatedAt: Date.now(),
     };
@@ -1158,7 +1198,12 @@ async function submitMoexAsset(e) {
       const isBuy = deltaQty > 0;
       const tradeType = isBuy ? 'buy' : 'sell';
       const absQty = Math.abs(deltaQty);
-      const price = isCash ? 1 : assetData.currentPrice || assetData.buyPrice || 1;
+      const price = isCash
+        ? 1
+        : (isBuy ? assetData.buyPrice : assetData.currentPrice) ||
+          assetData.currentPrice ||
+          assetData.buyPrice ||
+          1;
       const tradeAmount = Math.round(absQty * price);
 
       let opTitle = '';

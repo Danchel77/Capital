@@ -376,40 +376,41 @@
       crossorigin="anonymous"
     ></script>
 
-    <link rel="stylesheet" href="style.css?v=142" />
-    <script defer src="iconsSVG.js?v=141"></script>
-    <script defer src="bank-logos.js?v=141"></script>
-    <script defer src="default-rules.js?v=141"></script>
-    <script defer src="gemini-service.js?v=141"></script>
-    <script defer src="banks/sber.js?v=141"></script>
-    <script defer src="banks/tbank.js?v=141"></script>
-    <script defer src="banks/alfa.js?v=141"></script>
-    <script defer src="banks/vtb.js?v=141"></script>
-    <script defer src="banks/ozon.js?v=141"></script>
-    <script defer src="banks/gpb.js?v=141"></script>
-    <script defer src="banks/yandex.js?v=141"></script>
-    <script defer src="statement-parser.js?v=141"></script>
+    <link rel="stylesheet" href="style.css?v=143" />
+    <script defer src="iconsSVG.js?v=143"></script>
+    <script defer src="bank-logos.js?v=143"></script>
+    <script defer src="default-rules.js?v=143"></script>
+    <script defer src="gemini-service.js?v=143"></script>
+    <script defer src="banks/sber.js?v=143"></script>
+    <script defer src="banks/tbank.js?v=143"></script>
+    <script defer src="banks/alfa.js?v=143"></script>
+    <script defer src="banks/vtb.js?v=143"></script>
+    <script defer src="banks/ozon.js?v=143"></script>
+    <script defer src="banks/gpb.js?v=143"></script>
+    <script defer src="banks/yandex.js?v=143"></script>
+    <script defer src="statement-parser.js?v=143"></script>
 
     <!-- Модули приложения -->
-    <script defer src="core.js?v=141"></script>
-    <script defer src="auth-profile.js?v=141"></script>
-    <script defer src="backup-manager.js?v=141"></script>
-    <script defer src="ui-tools.js?v=141"></script>
-    <script defer src="app-updater.js?v=141"></script>
-    <script defer src="apk-features.js?v=141"></script>
-    <script defer src="tx-categories.js?v=141"></script>
-    <script defer src="tx-analytics.js?v=141"></script>
-    <script defer src="tx-modal.js?v=141"></script>
-    <script defer src="transactions.js?v=141"></script>
-    <script defer src="moex-service.js?v=141"></script>
-    <script defer src="deposits.js?v=141"></script>
-    <script defer src="marketRates.js?v=141"></script>
-    <script defer src="broker.js?v=141"></script>
-    <script defer src="goals.js?v=141"></script>
-    <script defer src="calendar-bills.js?v=141"></script>
-    <script defer src="budget.js?v=141"></script>
-    <script defer src="mock-mode.js?v=141"></script>
-    <script defer src="app.js?v=141"></script>
+    <script defer src="core.js?v=143"></script>
+    <script defer src="auth-profile.js?v=143"></script>
+    <script defer src="backup-manager.js?v=143"></script>
+    <script defer src="ui-tools.js?v=143"></script>
+    <script defer src="app-updater.js?v=143"></script>
+    <script defer src="apk-features.js?v=143"></script>
+    <script defer src="tx-categories.js?v=143"></script>
+    <script defer src="tx-analytics.js?v=143"></script>
+    <script defer src="tx-modal.js?v=143"></script>
+    <script defer src="transactions.js?v=143"></script>
+    <script defer src="moex-service.js?v=143"></script>
+    <script defer src="deposit-income.js?v=143"></script>
+    <script defer src="deposits.js?v=143"></script>
+    <script defer src="marketRates.js?v=143"></script>
+    <script defer src="broker.js?v=143"></script>
+    <script defer src="goals.js?v=143"></script>
+    <script defer src="calendar-bills.js?v=143"></script>
+    <script defer src="budget.js?v=143"></script>
+    <script defer src="mock-mode.js?v=143"></script>
+    <script defer src="app.js?v=143"></script>
   </head>
   <body class="bg-[#0F1117] text-[#F2F4F7]" ontouchstart="">
     <!-- ============================================================
@@ -681,10 +682,10 @@
     </div>
 
     <header
-      class="bg-gray-900 border-b border-gray-800 text-white px-3.5 py-2 sm:px-4 sm:py-2.5 sticky top-0 z-10 flex justify-between items-center shadow-md"
+      class="bg-[#000000]/90 backdrop-blur-md border-b border-white/[0.06] text-white px-3.5 py-2 sm:px-4 sm:py-2.5 sticky top-0 z-10 flex justify-between items-center shadow-md select-none"
     >
       <div class="flex items-center gap-2 min-w-0">
-        <h1 class="text-base sm:text-lg font-bold flex items-center gap-1.5">
+        <h1 class="text-base sm:text-lg font-bold flex items-center gap-1.5 tracking-tight text-white select-none">
           <span class="text-[#38BDF8]">◇</span> Бюджет
         </h1>
 
@@ -699,14 +700,15 @@
         </span>
       </div>
 
-      <div class="flex items-center gap-1 sm:gap-2 text-xs">
+      <div class="flex items-center gap-1.5 sm:gap-2 text-xs">
         <!-- Кнопка скрытия сумм (Режим приватности) -->
         <button
           type="button"
           id="privacy-toggle-btn"
           onclick="togglePrivacyMode()"
-          class="w-8 h-8 rounded-full bg-white/[0.04] border border-white/[0.06] text-zinc-400 active:scale-95 flex items-center justify-center transition-all cursor-pointer"
+          class="w-11 h-11 rounded-full bg-[#151821] border border-white/[0.08] hover:border-white/[0.16] text-zinc-400 hover:text-white active:scale-95 flex items-center justify-center transition-all cursor-pointer flex-shrink-0"
           title="Скрыть / показать суммы"
+          aria-label="Скрыть или показать суммы"
         >
           <span
             id="privacy-icon-container"
@@ -714,7 +716,7 @@
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
-              class="w-4 h-4"
+              class="w-5 h-5"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -730,7 +732,7 @@
           </span>
         </button>
 
-        <span class="text-gray-400 hidden sm:inline ml-2"
+        <span class="text-zinc-500 hidden sm:inline ml-2"
           >Обновлено: <span id="last-sync">...</span></span
         >
 
@@ -738,14 +740,15 @@
         <button
           type="button"
           onclick="openProfileModal()"
-          class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/[0.06] active:scale-95 transition-all cursor-pointer"
-          title="Профиль"
+          class="w-11 h-11 rounded-full bg-[#151821] border border-white/[0.08] hover:border-white/[0.16] active:scale-95 transition-all cursor-pointer flex items-center justify-center flex-shrink-0"
+          title="Личный кабинет"
+          aria-label="Личный кабинет"
         >
           <span
             id="header-user-avatar"
-            class="w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 select-none overflow-hidden"
+            class="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 select-none overflow-hidden"
           >
-            <i data-lucide="user" class="w-3.5 h-3.5 text-zinc-400"></i>
+            <i data-lucide="user" class="w-4 h-4 text-zinc-300"></i>
           </span>
         </button>
       </div>
@@ -985,6 +988,7 @@
     <!-- @include "partials/modals/statement/remember-rule-dialog.html" -->
     <!-- @include "partials/modals/statement/rules-editor-dialog.html" -->
     <!-- @include "partials/modals/capital/moex-asset-modal.html" -->
+    <!-- @include "partials/modals/capital/deposit-income.html" -->
     <!-- @include "partials/modals/capital/market-rates-modal.html" -->
     <!-- @include "partials/modals/capital/market-rates-settings-modal.html" -->
     <!-- @include "partials/modals/capital/rate-conditions-popover.html" -->

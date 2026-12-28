@@ -683,11 +683,6 @@ async function syncAuthCredentialsToBankPush() {
     const refreshToken = user.refreshToken || '';
     const profile = typeof getCurrentUserProfile === 'function' ? getCurrentUserProfile() : {};
     const familyId = window.Cache?.family?.id || '';
-    const geminiApiKey =
-      typeof window.GeminiService?.getAuthCredential === 'function'
-        ? window.GeminiService.getAuthCredential()?.value || ''
-        : '';
-
     const categories = [
       ...(window.Cache?.categories?.expense || []).map(c => (typeof c === 'string' ? c : c?.name)),
       ...(window.Cache?.categories?.income || []).map(c => (typeof c === 'string' ? c : c?.name)),
@@ -702,7 +697,7 @@ async function syncAuthCredentialsToBankPush() {
       refreshToken: refreshToken,
       apiKey: window.firebaseConfig?.apiKey || '',
       projectId: 'familybudget-4245a',
-      geminiApiKey: geminiApiKey,
+
       authorName: profile.displayName || user.displayName || 'Пользователь',
       authorAvatarId: profile.avatarId || 'user',
       categoriesJson: JSON.stringify(categories),

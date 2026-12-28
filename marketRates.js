@@ -1,5 +1,5 @@
 // marketRates.js - Мониторинг ключевой ставки ЦБ, индексов Мосбиржи и лучших ставок банков
-/* global formatMoney, lucide, getUserCol */
+/* global formatMoney, lucide */
 
 const TOP_10_BANKS_DEFAULT = [
   'Сбербанк',
@@ -29,6 +29,7 @@ const ALL_POPULAR_BANKS = [
   // Другие популярные банки
   'Яндекс Банк',
   'Ozon Банк',
+  'ВБ Банк',
   'Банк Санкт-Петербург',
   'Банк Уралсиб',
   'МТС Банк',
@@ -70,6 +71,7 @@ const BANK_ALIASES = {
   'Московский кредитный банк': ['мкб', 'московский кредитный банк'],
   Россельхозбанк: ['рсхб', 'россельхоз', 'россельхозбанк'],
   'Яндекс Банк': ['яндекс'],
+  'ВБ Банк': ['вб банк', 'wb банк', 'вайлдберриз'],
   'Ozon Банк': ['ozon', 'озон'],
   'Банк Санкт-Петербург': ['бспб', 'санкт-петербург'],
   'Банк Уралсиб': ['уралсиб'],
@@ -139,7 +141,7 @@ function getMarketRatesSettings() {
 
   const defaultSettings = {
     maxMonths: 12,
-    selectedBanks: [...TOP_10_BANKS_DEFAULT],
+    selectedBanks: [...TOP_10_BANKS_DEFAULT, 'ВБ Банк'],
     allowedTags: defaultAllowedTags,
   };
 
@@ -175,7 +177,7 @@ function isBankAllowed(bankName, settings) {
   const bLower = (bankName || '').toLowerCase().trim();
   for (const mainBank of allowedList) {
     const aliases = BANK_ALIASES[mainBank] || [mainBank.toLowerCase()];
-    if (aliases.some(alias => bLower.includes(alias))) {
+    if (bLower === mainBank.toLowerCase() || aliases.some(alias => bLower.includes(alias))) {
       return true;
     }
   }
@@ -214,8 +216,6 @@ function formatTag(tag) {
   return TAG_DISPLAY_NAMES[tag] || String(tag).trim().toLowerCase();
 }
 
-const MARKET_RATES_CACHE_VERSION = 3;
-
 // ==========================================
 // 3. Dynamic Data Loader (No hardcoded rates)
 // ==========================================
@@ -223,122 +223,95 @@ async function fetchLiveBankOffers(forceRefresh = false) {
   marketRatesState.isLoading = true;
   marketRatesState.loadError = null;
 
-  // 1. Попытка загрузить из локального кэша (если не принудительное обновление и кэш актуален)
-  if (!forceRefresh) {
+  const key = 'capital_rates_v3';
+  const accept = data => {
+    const stamp = Date.parse(data?.updatedAt);
+    if (
+      !Number.isFinite(stamp) ||
+      stamp > Date.now() + 300000 ||
+      stamp <= Date.parse(marketRatesState.lastUpdated) ||
+      !Array.isArray(data.offers) ||
+      !data.offers.length
+    )
+      return;
+    const offers = data.offers.filter(
+      o =>
+        typeof o.bankName === 'string' &&
+        typeof o.productName === 'string' &&
+        Number.isFinite(o.rate) &&
+        o.rate > 0 &&
+        Number.isInteger(o.termMonths) &&
+        o.termMonths >= 0 &&
+        o.termMonths <= 600 &&
+        Array.isArray(o.tags) &&
+        o.tags.every(t => typeof t === 'string')
+    );
+    if (!offers.length) return;
+    Object.assign(marketRatesState, {
+      offers,
+      lastUpdated: data.updatedAt,
+      cbrRate: Number(data.cbrRate) || null,
+      firstDayRates: data.firstDayRates || {},
+      moexIndices: data.moexIndices || {},
+    });
+    renderMarketRatesWidget();
+    if (!document.getElementById('market-rates-modal')?.classList.contains('hidden'))
+      renderMarketRatesModalContent();
+    window.renderDepositIncome?.();
+  };
+  let checked = 0;
+  try {
+    const cached = JSON.parse(localStorage.getItem(key));
+    accept(cached);
+    checked = cached?.checked || 0;
+  } catch {
+    /* Storage may be disabled */
+  }
+  let remoteOk = false;
+  const load = async (url, remote) => {
     try {
-      const cached = localStorage.getItem('budget_market_rates_cache');
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (
-          parsed.version === MARKET_RATES_CACHE_VERSION &&
-          parsed.timestamp &&
-          Date.now() - parsed.timestamp < 12 * 3600000 &&
-          parsed.offers &&
-          parsed.offers.length >= 100 &&
-          parsed.offers.some(o => o.conditionsNote)
-        ) {
-          marketRatesState.offers = parsed.offers;
-          if (parsed.cbrRate) marketRatesState.cbrRate = parsed.cbrRate;
-          if (parsed.moexIndices) marketRatesState.moexIndices = parsed.moexIndices;
-          marketRatesState.lastUpdated = parsed.lastUpdated || new Date().toISOString();
-          marketRatesState.isLoading = false;
-          return;
-        }
-      }
-    } catch (_e) {
-      // ignore
+      const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(12000) });
+      if (!response.ok) throw Error(String(response.status));
+      const data = await response.json();
+      accept(data);
+      if (remote && marketRatesState.lastUpdated === data.updatedAt) remoteOk = true;
+      if (
+        remote &&
+        marketRatesState.lastUpdated === data.updatedAt &&
+        marketRatesState.offers.length
+      )
+        localStorage.setItem(key, JSON.stringify({ ...data, checked: Date.now() }));
+    } catch (err) {
+      console.warn('Каталог ставок', err.message);
     }
-  }
-
-  // 2. Загрузка из актуального data/market-rates.json (созданного парсером)
-  try {
-    const res = await fetch(`./data/market-rates.json?v=${Date.now()}`);
-    if (res.ok) {
-      const json = await res.json();
-      if (json && Array.isArray(json.offers) && json.offers.length > 0) {
-        marketRatesState.offers = json.offers;
-        if (json.cbrRate) marketRatesState.cbrRate = json.cbrRate;
-        if (json.moexIndices) marketRatesState.moexIndices = json.moexIndices;
-        marketRatesState.lastUpdated = json.updatedAt || new Date().toISOString();
-        marketRatesState.isLoading = false;
-
-        // Сохраняем в localStorage с версией
-        try {
-          localStorage.setItem(
-            'budget_market_rates_cache',
-            JSON.stringify({
-              version: MARKET_RATES_CACHE_VERSION,
-              timestamp: Date.now(),
-              lastUpdated: marketRatesState.lastUpdated,
-              cbrRate: marketRatesState.cbrRate,
-              moexIndices: marketRatesState.moexIndices,
-              offers: marketRatesState.offers,
-            })
-          );
-        } catch (_e) {
-          // ignore
-        }
-
-        // Синхронизируем свежие данные в общую Firestore коллекцию (MarketRates/latest)
-        try {
-          if (typeof getUserCol === 'function') {
-            const col = getUserCol('MarketRates');
-            if (col && json.offers.length > 50) {
-              col
-                .doc('latest')
-                .set(
-                  {
-                    updatedAt: marketRatesState.lastUpdated,
-                    cbrRate: marketRatesState.cbrRate,
-                    moexIndices: marketRatesState.moexIndices,
-                    totalOffers: marketRatesState.offers.length,
-                    offers: marketRatesState.offers,
-                  },
-                  { merge: true }
-                )
-                .catch(() => {});
-            }
-          }
-        } catch (_e) {
-          // ignore
-        }
-
-        return;
-      }
-    }
-  } catch (err) {
-    console.warn('[MarketRates] Static json fetch error:', err.message);
-  }
-
-  // 3. Попытка загрузки из общей базы Firestore (MarketRates/latest)
-  try {
-    if (typeof getUserCol === 'function') {
-      const col = getUserCol('MarketRates');
-      if (col) {
-        const snap = await col.doc('latest').get();
-        if (snap.exists) {
-          const docData = snap.data();
-          if (docData && Array.isArray(docData.offers) && docData.offers.length > 0) {
-            marketRatesState.offers = docData.offers;
-            if (docData.cbrRate) marketRatesState.cbrRate = docData.cbrRate;
-            if (docData.moexIndices) marketRatesState.moexIndices = docData.moexIndices;
-            marketRatesState.isLoading = false;
-            return;
-          }
-        }
-      }
-    }
-  } catch (err) {
-    console.warn('[MarketRates] Firestore fetch error:', err);
-  }
-
+  };
+  const jobs = [load('./data/market-rates.json', false)];
+  if (!window.__MOCK_MODE__ && (forceRefresh || Date.now() - checked > 3600000))
+    jobs.push(
+      load('https://raw.githubusercontent.com/Danchel77/Capital/main/data/market-rates.json', true)
+    );
+  await Promise.all(jobs);
+  if (forceRefresh && !window.__MOCK_MODE__)
+    showToast(
+      remoteOk
+        ? 'Каталог проверен · ' + ratesDate()
+        : 'Нет свежих данных. Показана сохранённая версия',
+      !remoteOk
+    );
   marketRatesState.isLoading = false;
-  if (!marketRatesState.offers || marketRatesState.offers.length === 0) {
-    marketRatesState.loadError = 'Данные о ставках пока не загружены';
-  }
+  if (!marketRatesState.offers.length) marketRatesState.loadError = 'Нет данных';
+  renderMarketRatesWidget();
+  if (!document.getElementById('market-rates-modal')?.classList.contains('hidden'))
+    renderMarketRatesModalContent();
+}
+function ratesDate() {
+  const stamp = Date.parse(marketRatesState.lastUpdated);
+  return !stamp
+    ? 'Нет данных'
+    : (Date.now() - stamp > 36 * 3600000 ? 'Устарели · ' : '') +
+        new Date(stamp).toLocaleDateString('ru-RU');
 }
 
-// ==========================================
 // 4. Selection of Best Offer
 // ==========================================
 function getBestDepositOffer() {
@@ -369,9 +342,15 @@ function getBestDepositOffer() {
 function renderMarketRatesWidget() {
   const modalCbrEl = document.getElementById('market-modal-cbr-rate');
   const cbrEl = document.getElementById('market-cbr-rate-val');
+  for (const id of ['market-date', 'market-modal-date']) {
+    const el = document.getElementById(id);
+    if (el)
+      el.textContent =
+        marketRatesState.isLoading && !marketRatesState.lastUpdated ? 'Обновляем…' : ratesDate();
+  }
   const bestEl = document.getElementById('market-best-deposit-val');
 
-  const cbrText = marketRatesState.cbrRate ? `${formatRate(marketRatesState.cbrRate)}%` : '14,0%';
+  const cbrText = marketRatesState.cbrRate ? `${formatRate(marketRatesState.cbrRate)}%` : '—';
 
   if (modalCbrEl) modalCbrEl.innerText = cbrText;
   if (cbrEl) cbrEl.innerText = cbrText;
@@ -421,9 +400,14 @@ function openMarketRatesModal() {
   if (modalCbrEl) {
     modalCbrEl.innerText = marketRatesState.cbrRate
       ? `${formatRate(marketRatesState.cbrRate)}%`
-      : '14,0%';
+      : '—';
   }
 
+  if (
+    Date.now() - Date.parse(marketRatesState.lastUpdated || '1970-01-01') > 36 * 3600000 &&
+    !marketRatesState.isLoading
+  )
+    fetchLiveBankOffers(true);
   mrLockScroll();
   modal.classList.remove('hidden');
   renderMarketRatesModalContent();
@@ -494,7 +478,7 @@ function renderMarketRatesModalContent() {
         <i data-lucide="cloud-off" class="w-8 h-8 text-zinc-600"></i>
         <p class="font-medium text-zinc-300">Данные о ставках пока не загружены</p>
         <p class="text-[11px] text-zinc-500 max-w-xs">
-          Запустите обновление или дождитесь планового сбора ставок ночным GitHub Action.
+          Проверьте соединение и повторите обновление.
         </p>
         <button
           type="button"
@@ -511,20 +495,13 @@ function renderMarketRatesModalContent() {
 
   const settings = getMarketRatesSettings();
   const isDeposits = marketRatesState.activeTab === 'deposits';
-  const cbrRate = marketRatesState.cbrRate || 14;
-  const minDepositRate = cbrRate - 2.5; // Отсекаем ставки ниже ЦБ - 2.5% (например, ниже 11.5%)
-  const minAccountRate = 8.0;
-
   // 2. Фильтрация
   const filtered = marketRatesState.offers.filter(o => {
     // Вклад или накопительный счет
     if (isDeposits && o.type !== 'deposit') return false;
     if (!isDeposits && o.type !== 'account') return false;
 
-    // Отсекаем неконкурентные/мусорные ставки
-    if (isDeposits && o.rate < minDepositRate) return false;
-    if (!isDeposits && o.rate < minAccountRate) return false;
-
+    if (isDeposits && o.termMonths > settings.maxMonths) return false;
     // Банковский фильтр
     if (!isBankAllowed(o.bankName, settings)) return false;
 
@@ -572,12 +549,6 @@ function renderMarketRatesModalContent() {
   });
 
   sortedBanks.sort((a, b) => b.topRate - a.topRate);
-
-  const _moexBenchmark = isDeposits
-    ? marketRatesState.moexIndices[marketRatesState.selectedTerm] ||
-      marketRatesState.moexIndices['3m'] ||
-      13.8
-    : marketRatesState.moexIndices.accountMax || 13.81;
 
   // 4. Отрисовка сгруппированных карточек банков
   listEl.innerHTML = sortedBanks
@@ -645,20 +616,9 @@ function renderMarketRatesModalContent() {
               : '';
 
             // Сроки и ставки чистым текстом через точку (без рамок и чипов)
-            const standardTerms = [
-              { m: 3, label: '3 мес' },
-              { m: 6, label: '6 мес' },
-              { m: 12, label: '1 год' },
-            ];
-            const presentTerms = standardTerms.filter(t => entry.termRates.has(t.m));
-            const displayTerms =
-              presentTerms.length > 0
-                ? presentTerms
-                : Array.from(entry.termRates.entries()).map(([m]) => ({
-                    m,
-                    label: m === 12 ? '1 год' : `${m} мес`,
-                  }));
-
+            const displayTerms = [...entry.termRates.keys()]
+              .sort((a, b) => a - b)
+              .map(m => ({ m, label: formatTermMonths(m) }));
             const termsLineParts = displayTerms.map((t, idx) => {
               const r = entry.termRates.get(t.m);
               const isTop = r === entry.topRate;
@@ -679,7 +639,7 @@ function renderMarketRatesModalContent() {
               const formattedTags = Array.from(entry.tags).map(formatTag).filter(Boolean);
               if (formattedTags.length > 0) {
                 const tagsHtml = formattedTags
-                  .map(t => `<span class="whitespace-nowrap text-zinc-500">${t}</span>`)
+                  .map(t => `<span class="whitespace-nowrap text-zinc-500">${escapeHtml(t)}</span>`)
                   .join(' <span class="text-zinc-600 select-none mx-1.5">·</span> ');
                 conditionsTextHtml += ` <span class="text-zinc-600 select-none mx-1.5">·</span> ${tagsHtml}`;
               }
@@ -689,7 +649,7 @@ function renderMarketRatesModalContent() {
               <div class="py-2.5 ${!isLast ? 'border-b border-white/[0.04]' : ''} flex flex-col gap-1">
                 <!-- Строка 1: Название продукта слева, кнопка Условия справа -->
                 <div class="flex items-start justify-between gap-2">
-                  <h5 class="text-xs font-semibold text-white tracking-tight leading-snug min-w-0 flex-1">${entry.productName}</h5>
+                  <h5 class="text-xs font-semibold text-white tracking-tight leading-snug min-w-0 flex-1">${escapeHtml(entry.productName)}</h5>
                   ${conditionsBtn}
                 </div>
 
@@ -744,7 +704,7 @@ function renderMarketRatesModalContent() {
             let conditionsTextHtml = `<span class="whitespace-nowrap text-zinc-400 font-medium">${minAmountDesc}</span>`;
             if (formattedTags.length > 0) {
               const tagsHtml = formattedTags
-                .map(t => `<span class="whitespace-nowrap text-zinc-500">${t}</span>`)
+                .map(t => `<span class="whitespace-nowrap text-zinc-500">${escapeHtml(t)}</span>`)
                 .join(' <span class="text-zinc-600 select-none mx-1.5">·</span> ');
               conditionsTextHtml += ` <span class="text-zinc-600 select-none mx-1.5">·</span> ${tagsHtml}`;
             }
@@ -753,7 +713,7 @@ function renderMarketRatesModalContent() {
               <div class="py-2.5 ${!isLast ? 'border-b border-white/[0.04]' : ''} flex flex-col gap-1">
                 <!-- Строка 1: Название продукта слева, кнопка Условия справа -->
                 <div class="flex items-start justify-between gap-2">
-                  <h5 class="text-xs font-semibold text-white tracking-tight leading-snug min-w-0 flex-1">${item.productName}</h5>
+                  <h5 class="text-xs font-semibold text-white tracking-tight leading-snug min-w-0 flex-1">${escapeHtml(item.productName)}</h5>
                   ${conditionsBtn}
                 </div>
 
@@ -782,7 +742,7 @@ function renderMarketRatesModalContent() {
               <div class="w-5 h-5 rounded-md overflow-hidden flex-shrink-0 flex items-center justify-center bg-white/[0.04] border border-white/10">
                 ${logoHtml}
               </div>
-              <h4 class="text-sm font-bold text-white tracking-tight truncate">${bankName}</h4>
+              <h4 class="text-sm font-bold text-white tracking-tight truncate">${escapeHtml(bankName)}</h4>
             </div>
             <div class="text-right flex-shrink-0">
               <span class="text-xs text-zinc-400 font-medium whitespace-nowrap">до&nbsp;<b class="text-white font-semibold text-sm tabular-nums tracking-tight">${formatRate(topRate)}%</b></span>
@@ -1000,7 +960,9 @@ function initMarketRatesSettingsForm() {
   // 2. Отрисовка списка банков строками во всю ширину с логотипами и сортировкой выбранных наверх
   if (banksContainer) {
     const selected = settings.selectedBanks || TOP_10_BANKS_DEFAULT;
-    const sortedBanks = [...ALL_POPULAR_BANKS].sort((a, b) => {
+    const sortedBanks = [
+      ...new Set([...ALL_POPULAR_BANKS, ...marketRatesState.offers.map(o => o.bankName)]),
+    ].sort((a, b) => {
       const aSel = selected.includes(a);
       const bSel = selected.includes(b);
       if (aSel && !bSel) return -1;
@@ -1013,14 +975,14 @@ function initMarketRatesSettingsForm() {
         const isChecked = selected.includes(b);
         const logoSvg = window.getBankLogoSvg ? window.getBankLogoSvg(b) : '';
         return `
-        <label class="mr-bank-row flex items-center justify-between py-2 cursor-pointer select-none group border-b border-white/[0.04] last:border-b-0" data-bank="${b.toLowerCase()}">
+        <label class="mr-bank-row flex items-center justify-between py-2 cursor-pointer select-none group border-b border-white/[0.04] last:border-b-0" data-bank="${escapeHtml(b.toLowerCase())}">
           <div class="flex items-center gap-2.5 min-w-0 pr-2">
             <div class="w-6 h-6 rounded-md overflow-hidden flex-shrink-0 flex items-center justify-center bg-white/[0.04] border border-white/10">
               ${logoSvg}
             </div>
-            <span class="text-xs text-zinc-300 group-hover:text-white transition-colors leading-snug truncate">${b}</span>
+            <span class="text-xs text-zinc-300 group-hover:text-white transition-colors leading-snug truncate">${escapeHtml(b)}</span>
           </div>
-          <input type="checkbox" class="mr-bank-cb sr-only flex-shrink-0" value="${b}" ${isChecked ? 'checked' : ''} onchange="toggleCustomCheckbox(this)">
+          <input type="checkbox" class="mr-bank-cb sr-only flex-shrink-0" value="${escapeHtml(b)}" ${isChecked ? 'checked' : ''} onchange="toggleCustomCheckbox(this)">
           <div class="custom-cb-box w-4 h-4 rounded-md border flex items-center justify-center transition-all flex-shrink-0 ${isChecked ? 'bg-white border-white text-black' : 'border-white/20 bg-white/[0.04] text-transparent'}">
             <svg class="w-3 h-3 stroke-[2.5]" viewBox="0 0 24 24" fill="none" stroke="currentColor">
               <polyline points="20 6 9 17 4 12"></polyline>

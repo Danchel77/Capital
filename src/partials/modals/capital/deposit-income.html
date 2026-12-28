@@ -1,0 +1,27 @@
+<dialog
+  id="dep-income-panel"
+  aria-labelledby="dep-income-title"
+  class="w-full bg-[#0E1016] text-white rounded-t-3xl p-0"
+  onclick="if (event.target === this) this.close();"
+>
+  <div class="flex flex-col max-h-[92dvh] px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+    <div class="flex items-center justify-between py-2 gap-2">
+      <h3 class="font-bold text-base" id="dep-income-title">Доход по вкладам</h3>
+      <select
+        aria-label="Год выплаты"
+        id="dep-income-year"
+        class="ml-auto bg-[#151821] h-11 rounded-xl text-sm px-3 tabular-nums"
+        onchange="renderDepositIncome()"
+      ></select>
+      <button
+        type="button"
+        aria-label="Закрыть"
+        class="w-11 h-11 flex justify-center items-center text-zinc-400"
+        onclick="this.closest('dialog').close()"
+      >
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+    </div>
+    <div id="dep-income-body" class="overflow-y-auto overscroll-contain scrollbar-none"></div>
+  </div>
+</dialog>

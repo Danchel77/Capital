@@ -219,7 +219,7 @@ function renderBudgetGoals(goals) {
             ${formatMoney(g.totalAccumulated)}
             <span class="text-zinc-500 font-normal text-xs">/ ${formatMoney(g.target)}</span>
           </span>
-          <span class="text-sm font-mono font-bold text-emerald-400 tabular-nums">${g.progress}%</span>
+          <span class="text-sm font-mono font-bold text-emerald-400 tabular-nums">${formatPercent(g.progress)}</span>
         </div>
 
         <!-- Двухцветная шкала прогресса: Капитал (изумрудный) + Копилка (небесно-синий) -->

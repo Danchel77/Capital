@@ -11,49 +11,78 @@ const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
 // 1. Ключевая ставка ЦБ РФ
+function parseKeyRates(html, today) {
+  const rows = [...html.matchAll(/<td>\s*(\d{2})\.(\d{2})\.(\d{4})<\/td>\s*<td>([\d,.]+)<\/td>/g)]
+    .map(([, d, m, y, value]) => ({
+      day: y + '-' + m + '-' + d,
+      rate: Number(value.replace(',', '.')),
+    }))
+    .filter(r => r.day <= today && r.rate > 0)
+    .sort((a, b) => b.day.localeCompare(a.day));
+  if (!rows.length || Date.parse(today) - Date.parse(rows[0].day) > 14 * 86400000)
+    throw Error('Нет свежей ставки ЦБ');
+  const firstDayRates = {};
+  for (let year = 2023; year <= Number(today.slice(0, 4)); year++) {
+    for (let month = 1; month <= 12; month++) {
+      const key = year + '-' + String(month).padStart(2, '0');
+      const day = key + '-01';
+      if (day > today) break;
+      const row = rows.find(r => r.day <= day);
+      if (!row || Date.parse(day) - Date.parse(row.day) > 14 * 86400000)
+        throw Error('Нет ставки ЦБ за ' + key);
+      firstDayRates[key] = row.rate;
+    }
+  }
+  return { cbrRate: rows[0].rate, firstDayRates };
+}
+
 async function fetchCbrKeyRate() {
-  try {
-    const now = new Date();
-    const fromDate = new Date(now.getTime() - 14 * 86400000).toISOString().split('T')[0];
-    const toDate = now.toISOString().split('T')[0];
+  const today = new Date(Date.now() + 10800000).toISOString().slice(0, 10);
+  const html = await fetchPage(
+    'https://www.cbr.ru/hd_base/KeyRate/?UniDbQuery.Posted=True&UniDbQuery.From=01.12.2022&UniDbQuery.To=' +
+      today.split('-').reverse().join('.')
+  );
+  return parseKeyRates(html || '', today);
+}
 
-    const soapBody = `<?xml version="1.0" encoding="utf-8"?>
-<soap:Envelope xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
-  <soap:Body>
-    <KeyRateXML xmlns="http://web.cbr.ru/">
-      <fromDate>${fromDate}</fromDate>
-      <ToDate>${toDate}</ToDate>
-    </KeyRateXML>
-  </soap:Body>
-</soap:Envelope>`;
-
-    const res = await fetch('https://www.cbr.ru/DailyInfoWebServ/DailyInfo.asmx', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'text/xml; charset=utf-8',
-        SOAPAction: '"http://web.cbr.ru/KeyRateXML"',
-      },
-      body: soapBody,
-    });
-
-    if (res.ok) {
-      const xml = await res.text();
-      const m = xml.match(/<Rate>([\d.,]+)<\/Rate>/);
-      if (m) {
-        const val = parseFloat(m[1].replace(',', '.'));
-        if (!isNaN(val) && val > 0) return val;
+function parseWb(html) {
+  const block = html?.match(/<script id="__NEXT_DATA__"[^>]*>(.*?)<\/script>/s);
+  if (!block) return [];
+  const queries = JSON.parse(block[1]).props?.initialReduxState?.api?.queries || {};
+  const offers = [];
+  for (const [name, result] of Object.entries(queries)) {
+    if (!name.startsWith('deposits(')) continue;
+    for (const { product } of result.data?.data || []) {
+      if (
+        product?.linkToProduct !== 'https://wb-bank.ru/deposits' ||
+        product.alias !== 'optimalnyy'
+      )
+        continue;
+      for (const field of product.details || []) {
+        const termMonths = { '3 мес': 3, '4 мес': 4, '6 мес': 6, '1 год': 12 }[field.label];
+        if (termMonths && field.type === 'rate' && field.value > 0 && field.value < 40)
+          offers.push({
+            bankName: 'ВБ Банк',
+            productName: product.name,
+            rate: Number(field.value),
+            type: 'deposit',
+            termMonths,
+            termDays: termMonths === 12 ? 365 : termMonths * 30,
+            minAmount: 50000,
+            tags: [],
+            conditionsNote:
+              'Сравни.ру • расчёт для 500 000 ₽. Уточните условия на wb-bank.ru/deposits.',
+          });
       }
     }
-  } catch (err) {
-    console.warn('[UpdateRates] CBR fetch error:', err.message);
   }
-  return 14.0;
+  return offers;
 }
 
 // 2. Индексы Мосбиржи
 async function fetchMoexIndices() {
   const tickers = ['FIND3M10', 'FIND6M10', 'FIND12M10', 'FINSAMAX', 'FINSABASE'];
-  const indices = { '3m': 13.8, '6m': 13.05, '12m': 12.52, accountMax: 13.81, accountAvg: 8.26 };
+  const indices = {};
 
   for (const t of tickers) {
     try {
@@ -310,7 +339,10 @@ function parseOffersFromBankiHtml(html, defaultType = 'deposit', defaultMonths =
 
 async function fetchPage(url) {
   try {
-    const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT } });
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(18000),
+      headers: { 'User-Agent': USER_AGENT },
+    });
     if (!res.ok) {
       console.warn(`[UpdateRates] HTTP ${res.status} ${res.statusText} for ${url}`);
       return null;
@@ -326,7 +358,10 @@ async function main() {
   console.log('=== Starting Market Rates Live Update ===');
 
   // 1. ЦБ РФ и Индексы Мосбиржи
-  const [cbrRate, moexIndices] = await Promise.all([fetchCbrKeyRate(), fetchMoexIndices()]);
+  const [{ cbrRate, firstDayRates }, moexIndices] = await Promise.all([
+    fetchCbrKeyRate(),
+    fetchMoexIndices(),
+  ]);
   console.log(`CBR Key Rate: ${cbrRate}%`);
   console.log('MOEX Indices:', moexIndices);
 
@@ -373,6 +408,7 @@ async function main() {
 
   // 3. Банк-специфичные каталоги для ведущих банков
   const bankAliases = [
+    'wbbank',
     'sberbank',
     'vtb',
     'gazprombank',
@@ -411,6 +447,13 @@ async function main() {
     }
   }
 
+  try {
+    allOffers.push(
+      ...parseWb(await fetchPage('https://www.sravni.ru/bank/vajldberriz-bank/vklady/'))
+    );
+  } catch (err) {
+    console.warn('ВБ Банк', err.message);
+  }
   // 4. Дедупликация предложений
   const seen = new Set();
   const uniqueOffers = [];
@@ -418,7 +461,8 @@ async function main() {
   for (const o of allOffers) {
     // Нормализация названий банков
     let bName = o.bankName;
-    if (bName.includes('Сбер')) bName = 'Сбербанк';
+    if (/вайлдберриз|^(wb|вб)\s*банк/i.test(bName)) bName = 'ВБ Банк';
+    else if (bName.includes('Сбер')) bName = 'Сбербанк';
     else if (bName.includes('ВТБ')) bName = 'ВТБ';
     else if (bName.includes('Газпром')) bName = 'Газпромбанк';
     else if (bName.includes('Альфа')) bName = 'Альфа-Банк';
@@ -470,29 +514,23 @@ async function main() {
   const outputData = {
     updatedAt: new Date().toISOString(),
     cbrRate,
+    firstDayRates,
     moexIndices,
     totalOffers: uniqueOffers.length,
     offers: uniqueOffers,
   };
 
-  // 5. Запись в data/market-rates.json и www/data/market-rates.json
-  const dataDir = path.resolve(__dirname, '../data');
-  const wwwDataDir = path.resolve(__dirname, '../www/data');
-
-  fs.mkdirSync(dataDir, { recursive: true });
-  fs.mkdirSync(wwwDataDir, { recursive: true });
-
-  const targetPath = path.join(dataDir, 'market-rates.json');
-  const wwwTargetPath = path.join(wwwDataDir, 'market-rates.json');
-
-  fs.writeFileSync(targetPath, JSON.stringify(outputData, null, 2), 'utf8');
-  fs.writeFileSync(wwwTargetPath, JSON.stringify(outputData, null, 2), 'utf8');
-
-  console.log(`Saved live market rates to: ${targetPath}`);
-  console.log(`Saved live market rates to: ${wwwTargetPath}`);
+  const targetPath = path.resolve(__dirname, '../data/market-rates.json');
+  fs.writeFileSync(targetPath, JSON.stringify(outputData, null, 2) + '\n');
+  console.log(
+    'ВБ Банк',
+    uniqueOffers.filter(o => o.bankName === 'ВБ Банк').map(o => [o.termMonths, o.rate])
+  );
 }
 
-main().catch(err => {
-  console.error('[UpdateRates] Fatal error:', err);
-  process.exit(1);
-});
+module.exports = { parseKeyRates, parseWb, parseOffersFromBankiHtml };
+if (require.main === module)
+  main().catch(err => {
+    console.error('[UpdateRates] Fatal error:', err);
+    process.exit(1);
+  });

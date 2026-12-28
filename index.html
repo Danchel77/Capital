@@ -376,40 +376,41 @@
       crossorigin="anonymous"
     ></script>
 
-    <link rel="stylesheet" href="style.css?v=142" />
-    <script defer src="iconsSVG.js?v=141"></script>
-    <script defer src="bank-logos.js?v=141"></script>
-    <script defer src="default-rules.js?v=141"></script>
-    <script defer src="gemini-service.js?v=141"></script>
-    <script defer src="banks/sber.js?v=141"></script>
-    <script defer src="banks/tbank.js?v=141"></script>
-    <script defer src="banks/alfa.js?v=141"></script>
-    <script defer src="banks/vtb.js?v=141"></script>
-    <script defer src="banks/ozon.js?v=141"></script>
-    <script defer src="banks/gpb.js?v=141"></script>
-    <script defer src="banks/yandex.js?v=141"></script>
-    <script defer src="statement-parser.js?v=141"></script>
+    <link rel="stylesheet" href="style.css?v=143" />
+    <script defer src="iconsSVG.js?v=143"></script>
+    <script defer src="bank-logos.js?v=143"></script>
+    <script defer src="default-rules.js?v=143"></script>
+    <script defer src="gemini-service.js?v=143"></script>
+    <script defer src="banks/sber.js?v=143"></script>
+    <script defer src="banks/tbank.js?v=143"></script>
+    <script defer src="banks/alfa.js?v=143"></script>
+    <script defer src="banks/vtb.js?v=143"></script>
+    <script defer src="banks/ozon.js?v=143"></script>
+    <script defer src="banks/gpb.js?v=143"></script>
+    <script defer src="banks/yandex.js?v=143"></script>
+    <script defer src="statement-parser.js?v=143"></script>
 
     <!-- Модули приложения -->
-    <script defer src="core.js?v=141"></script>
-    <script defer src="auth-profile.js?v=141"></script>
-    <script defer src="backup-manager.js?v=141"></script>
-    <script defer src="ui-tools.js?v=141"></script>
-    <script defer src="app-updater.js?v=141"></script>
-    <script defer src="apk-features.js?v=141"></script>
-    <script defer src="tx-categories.js?v=141"></script>
-    <script defer src="tx-analytics.js?v=141"></script>
-    <script defer src="tx-modal.js?v=141"></script>
-    <script defer src="transactions.js?v=141"></script>
-    <script defer src="moex-service.js?v=141"></script>
-    <script defer src="deposits.js?v=141"></script>
-    <script defer src="marketRates.js?v=141"></script>
-    <script defer src="broker.js?v=141"></script>
-    <script defer src="goals.js?v=141"></script>
-    <script defer src="calendar-bills.js?v=141"></script>
-    <script defer src="budget.js?v=141"></script>
-    <script defer src="mock-mode.js?v=141"></script>
-    <script defer src="app.js?v=141"></script>
+    <script defer src="core.js?v=143"></script>
+    <script defer src="auth-profile.js?v=143"></script>
+    <script defer src="backup-manager.js?v=143"></script>
+    <script defer src="ui-tools.js?v=143"></script>
+    <script defer src="app-updater.js?v=143"></script>
+    <script defer src="apk-features.js?v=143"></script>
+    <script defer src="tx-categories.js?v=143"></script>
+    <script defer src="tx-analytics.js?v=143"></script>
+    <script defer src="tx-modal.js?v=143"></script>
+    <script defer src="transactions.js?v=143"></script>
+    <script defer src="moex-service.js?v=143"></script>
+    <script defer src="deposit-income.js?v=143"></script>
+    <script defer src="deposits.js?v=143"></script>
+    <script defer src="marketRates.js?v=143"></script>
+    <script defer src="broker.js?v=143"></script>
+    <script defer src="goals.js?v=143"></script>
+    <script defer src="calendar-bills.js?v=143"></script>
+    <script defer src="budget.js?v=143"></script>
+    <script defer src="mock-mode.js?v=143"></script>
+    <script defer src="app.js?v=143"></script>
   </head>
   <body class="bg-[#0F1117] text-[#F2F4F7]" ontouchstart="">
     <!-- ============================================================
@@ -755,10 +756,10 @@
     </div>
 
     <header
-      class="bg-gray-900 border-b border-gray-800 text-white px-3.5 py-2 sm:px-4 sm:py-2.5 sticky top-0 z-10 flex justify-between items-center shadow-md"
+      class="bg-[#000000]/90 backdrop-blur-md border-b border-white/[0.06] text-white px-3.5 py-2 sm:px-4 sm:py-2.5 sticky top-0 z-10 flex justify-between items-center shadow-md select-none"
     >
       <div class="flex items-center gap-2 min-w-0">
-        <h1 class="text-base sm:text-lg font-bold flex items-center gap-1.5">
+        <h1 class="text-base sm:text-lg font-bold flex items-center gap-1.5 tracking-tight text-white select-none">
           <span class="text-[#38BDF8]">◇</span> Бюджет
         </h1>
 
@@ -773,14 +774,15 @@
         </span>
       </div>
 
-      <div class="flex items-center gap-1 sm:gap-2 text-xs">
+      <div class="flex items-center gap-1.5 sm:gap-2 text-xs">
         <!-- Кнопка скрытия сумм (Режим приватности) -->
         <button
           type="button"
           id="privacy-toggle-btn"
           onclick="togglePrivacyMode()"
-          class="w-8 h-8 rounded-full bg-white/[0.04] border border-white/[0.06] text-zinc-400 active:scale-95 flex items-center justify-center transition-all cursor-pointer"
+          class="w-11 h-11 rounded-full bg-[#151821] border border-white/[0.08] hover:border-white/[0.16] text-zinc-400 hover:text-white active:scale-95 flex items-center justify-center transition-all cursor-pointer flex-shrink-0"
           title="Скрыть / показать суммы"
+          aria-label="Скрыть или показать суммы"
         >
           <span
             id="privacy-icon-container"
@@ -788,7 +790,7 @@
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
-              class="w-4 h-4"
+              class="w-5 h-5"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -804,7 +806,7 @@
           </span>
         </button>
 
-        <span class="text-gray-400 hidden sm:inline ml-2"
+        <span class="text-zinc-500 hidden sm:inline ml-2"
           >Обновлено: <span id="last-sync">...</span></span
         >
 
@@ -812,14 +814,15 @@
         <button
           type="button"
           onclick="openProfileModal()"
-          class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/[0.06] active:scale-95 transition-all cursor-pointer"
-          title="Профиль"
+          class="w-11 h-11 rounded-full bg-[#151821] border border-white/[0.08] hover:border-white/[0.16] active:scale-95 transition-all cursor-pointer flex items-center justify-center flex-shrink-0"
+          title="Личный кабинет"
+          aria-label="Личный кабинет"
         >
           <span
             id="header-user-avatar"
-            class="w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 select-none overflow-hidden"
+            class="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 select-none overflow-hidden"
           >
-            <i data-lucide="user" class="w-3.5 h-3.5 text-zinc-400"></i>
+            <i data-lucide="user" class="w-4 h-4 text-zinc-300"></i>
           </span>
         </button>
       </div>
@@ -1346,12 +1349,28 @@
         >
           0 ₽
         </p>
-        <span
-          id="deposits-monthly-interest"
-          class="font-mono text-xs sm:text-sm font-semibold text-emerald-400 tabular-nums px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20"
-          >+0 ₽/мес</span
-        >
       </div>
+      <button
+        type="button"
+        class="mt-3 border-t border-white/[0.08] w-full flex items-center justify-between gap-2 min-h-[44px] -mb-3 active:opacity-70"
+        aria-haspopup="dialog"
+        aria-controls="dep-income-panel"
+        onclick="openDepositIncome()"
+      >
+        <span
+          id="dep-income-label"
+          class="text-[11px] text-zinc-400 uppercase tracking-wider font-semibold"
+          >Проценты за год</span
+        >
+        <span class="flex items-center gap-1.5"
+          ><span
+            id="dep-income-total"
+            class="text-sm text-emerald-400 font-mono font-semibold tabular-nums"
+            >—</span
+          >
+          <i data-lucide="chevron-right" class="w-4 h-4 text-zinc-500"></i
+        ></span>
+      </button>
     </div>
 
     <!-- Виджет лучшего вклада в две строки (Obsidian Minimalist) -->
@@ -1362,26 +1381,13 @@
     >
       <div class="flex flex-col gap-1 min-w-0 flex-1 pr-2">
         <span class="text-xs font-semibold text-zinc-400 uppercase tracking-wider"
-          >Лучший вклад на сегодня</span
-        >
+          >Ставки <span id="market-date" class="ml-1 text-[11px] font-normal normal-case"></span
+        ></span>
         <div
           id="market-best-deposit-val"
           class="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 text-xs min-w-0"
         >
-          <div class="flex items-center gap-1.5 min-w-0 text-white font-medium">
-            <div
-              class="w-3.5 h-3.5 rounded flex-shrink-0 overflow-hidden flex items-center justify-center bg-white/[0.04]"
-            >
-              <svg viewBox="0 0 24 24" class="w-full h-full fill-current text-[#EA4335]">
-                <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
-              </svg>
-            </div>
-            <span class="truncate">Совкомбанк</span>
-          </div>
-          <span class="text-zinc-600 select-none">·</span>
-          <span class="font-mono font-bold text-emerald-400 whitespace-nowrap"
-            >14,5% на 6 мес.</span
-          >
+          Загрузка предложений…
         </div>
       </div>
       <i data-lucide="chevron-right" class="w-4 h-4 text-zinc-500 flex-shrink-0 ml-2"></i>
@@ -1480,7 +1486,13 @@
           />
         </div>
 
-        <!-- Даты открытия и закрытия -->
+        <label class="block mb-3 text-xs text-zinc-400"
+          >На кого открыт вклад
+          <select
+            id="dep-owner"
+            class="block mt-1 w-full h-11 bg-[#12151C] border border-white/10 text-white px-3 rounded-xl"
+          ></select></label
+        ><!-- Даты открытия и закрытия -->
         <div class="grid grid-cols-2 gap-2.5 mb-4">
           <div>
             <label class="block text-[10px] text-zinc-400 uppercase font-bold mb-1"
@@ -1924,7 +1936,7 @@
       ИИ очищает технические коды терминалов (например,
       <span class="text-zinc-200 font-mono text-[10px]">T-PAY*SURF 4201</span> →
       <span class="text-white font-medium">Surf Coffee</span>) и помогает точнее распределить
-      категории трат. Требуется API-ключ в Настройках.
+      категории трат. Описания и суммы передаются в Gemini через Firebase.
     </div>
 
     <!-- Фаза А: Файлы еще не выбраны (пустое состояние) -->
@@ -3890,7 +3902,7 @@
             id="moex-asset-buy-price"
             placeholder="Для истории сделки"
             oninput="
-              formatSumInput(this);
+              this.value = this.value.replace('.', ',').replace(/[^0-9,]/g, '');
               updateMoexAssetCalculations();
             "
             class="w-full bg-[#12151C] border border-white/10 focus:border-white/30 text-white rounded-xl px-3 py-2 text-xs font-mono outline-none"
@@ -3967,6 +3979,34 @@
   </div>
 </div>
 
+<dialog
+  id="dep-income-panel"
+  aria-labelledby="dep-income-title"
+  class="w-full bg-[#0E1016] text-white rounded-t-3xl p-0"
+  onclick="if (event.target === this) this.close();"
+>
+  <div class="flex flex-col max-h-[92dvh] px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+    <div class="flex items-center justify-between py-2 gap-2">
+      <h3 class="font-bold text-base" id="dep-income-title">Доход по вкладам</h3>
+      <select
+        aria-label="Год выплаты"
+        id="dep-income-year"
+        class="ml-auto bg-[#151821] h-11 rounded-xl text-sm px-3 tabular-nums"
+        onchange="renderDepositIncome()"
+      ></select>
+      <button
+        type="button"
+        aria-label="Закрыть"
+        class="w-11 h-11 flex justify-center items-center text-zinc-400"
+        onclick="this.closest('dialog').close()"
+      >
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+    </div>
+    <div id="dep-income-body" class="overflow-y-auto overscroll-contain scrollbar-none"></div>
+  </div>
+</dialog>
+
 <!-- МОДАЛКА: СТАВКИ И ПРЕДЛОЖЕНИЯ БАНКОВ (Obsidian Minimalist - На весь экран на мобильных) -->
 <div
   id="market-rates-modal"
@@ -3989,14 +4029,20 @@
           <h3 class="text-base font-bold text-white leading-tight">Ставки и предложения</h3>
           <p class="text-[11px] text-zinc-400">
             Ставка ЦБ:
-            <span id="market-modal-cbr-rate" class="font-mono font-medium text-zinc-200"
-              >14,0%</span
-            >
+            <span id="market-modal-cbr-rate" class="font-mono font-medium text-zinc-200">—</span>
+            · <span id="market-modal-date"></span>
           </p>
         </div>
       </div>
       <div class="flex items-center gap-2">
         <button
+          type="button"
+          onclick="fetchLiveBankOffers(true)"
+          aria-label="Обновить ставки"
+          class="w-9 h-11 flex items-center justify-center text-zinc-300"
+        >
+          <i data-lucide="refresh-cw" class="w-4 h-4"></i></button
+        ><button
           type="button"
           id="btn-market-rates-settings"
           onclick="openMarketRatesSettingsModal()"
@@ -4589,58 +4635,39 @@
       </button>
     </div>
 
-    <div class="space-y-3.5">
-      <div class="space-y-1.5">
-        <label class="text-[11px] text-zinc-400 block font-medium">API-ключ Google AI Studio</label>
-        <input
-          type="text"
-          id="gemini-api-key-input"
-          placeholder="AIzaSy..."
-          autocomplete="off"
-          autocorrect="off"
-          autocapitalize="off"
-          spellcheck="false"
-          onkeydown="if (event.key === 'Enter') testAndSaveGeminiKey();"
-          class="w-full bg-[#000000] border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-white/30 outline-none font-mono transition-colors"
-        />
-      </div>
-
-      <div class="flex items-center gap-2">
-        <button
-          type="button"
-          id="gemini-test-btn"
-          onclick="testAndSaveGeminiKey()"
-          class="flex-1 py-2 px-3 rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 active:scale-95 text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 shadow-sm"
-        >
-          <span id="gemini-test-btn-text">Сохранить ключ</span>
-        </button>
-        <button
-          type="button"
-          id="gemini-clear-btn"
-          onclick="deleteGeminiApiKey()"
-          class="p-2 rounded-xl bg-white/[0.04] hover:bg-rose-500/15 border border-white/[0.06] hover:border-rose-500/30 text-zinc-400 hover:text-rose-400 active:scale-95 transition-all cursor-pointer flex-shrink-0"
-          title="Удалить ключ"
-        >
-          <i data-lucide="trash-2" class="w-4 h-4"></i>
-        </button>
-      </div>
-
-      <!-- Результат проверки соединения -->
-      <div
-        id="gemini-test-result"
-        class="hidden text-[11px] px-3 py-2 rounded-xl border leading-normal"
-      ></div>
-
-      <p class="text-[10px] text-zinc-500 leading-normal">
-        Ключ хранится локально на вашем устройстве. Получить бесплатный ключ можно в
-        <a
-          href="https://aistudio.google.com/app/apikey"
-          target="_blank"
-          rel="noopener"
-          class="text-zinc-300 underline hover:text-white"
-          >Google AI Studio</a
-        >.
+    <div class="space-y-3 text-xs leading-relaxed text-zinc-300">
+      <p id="gemini-test-result" role="status"></p>
+      <p>
+        При импорте с ИИ описания и суммы операций передаются в Gemini через Firebase. Включить
+        обработку можно в окне импорта. Без связи работают локальные правила.
       </p>
+      <label class="flex items-center justify-between gap-3 py-2"
+        ><span>Совет дня по сводке доходов, трат и капитала</span
+        ><input
+          id="gemini-insights"
+          type="checkbox"
+          class="w-5 h-5 shrink-0"
+          onchange="
+            localStorage.setItem(
+              'capital_ai_insights_' + window.auth.currentUser.uid,
+              String(this.checked)
+            )
+          "
+      /></label>
+      <button
+        class="w-full rounded-xl h-11 bg-white text-black font-semibold"
+        onclick="testGeminiConnection(this)"
+      >
+        Проверить соединение
+      </button>
+      <button
+        hidden
+        id="gemini-clear-btn"
+        class="w-full text-rose-400 h-11"
+        onclick="deleteGeminiApiKey()"
+      >
+        Удалить старый личный ключ
+      </button>
     </div>
   </div>
 </div>
@@ -6067,7 +6094,7 @@
   class="fixed inset-0 bg-black/85 z-[150] hidden flex flex-col justify-center items-center p-3.5 sm:p-4 backdrop-blur-sm animate-fade-in"
 >
   <div
-    class="bg-[#0E1016] border border-white/10 w-full max-w-sm rounded-3xl p-5 shadow-2xl flex flex-col"
+    class="bg-[#0E1016] border border-white/10 w-full max-w-sm rounded-3xl p-5 shadow-2xl flex flex-col max-h-[92dvh] overflow-y-auto"
   >
     <div
       class="flex items-center justify-between mb-3.5 pb-2.5 border-b border-white/[0.06] flex-shrink-0"
@@ -6172,7 +6199,13 @@
         </div>
       </div>
 
-      <!-- Даты открытия и закрытия -->
+      <label class="block mb-3 text-xs text-zinc-400"
+        >На кого открыт вклад
+        <select
+          id="edit-dep-owner"
+          class="block mt-1 w-full h-11 bg-[#12151C] border border-white/10 text-white px-3 rounded-xl"
+        ></select></label
+      ><!-- Даты открытия и закрытия -->
       <div class="grid grid-cols-2 gap-2.5">
         <div>
           <label class="block text-[10px] text-zinc-400 uppercase font-bold mb-1"
@@ -6205,6 +6238,20 @@
       </div>
 
       <!-- Кнопки действий: Отмена | Сохранить + ссылка Удалить -->
+      <div class="border-t border-white/10 pt-2">
+        <div class="flex justify-between items-center">
+          <span class="text-xs text-zinc-300">Полученные проценты</span
+          ><button
+            class="text-xs text-emerald-400 h-11 px-2"
+            type="button"
+            onclick="addInterestPayment()"
+          >
+            Добавить выплату
+          </button>
+        </div>
+        <p id="deposit-legacy" class="text-xs text-amber-300"></p>
+        <div id="dep-payments" class="space-y-2"></div>
+      </div>
       <div class="pt-2">
         <div class="flex items-center gap-2">
           <button
@@ -6279,19 +6326,33 @@
         <span id="dep-close-amount" class="font-mono font-bold text-white tabular-nums">0 ₽</span>
       </div>
       <div class="flex justify-between items-center text-xs">
-        <span class="text-zinc-400">Начисленные проценты:</span>
+        <span class="text-zinc-400">Прогноз за срок:</span>
         <span id="dep-close-interest" class="font-mono font-bold text-emerald-400 tabular-nums"
           >+0 ₽</span
         >
       </div>
       <div class="pt-2 border-t border-white/[0.06] flex justify-between items-center text-xs">
-        <span class="text-zinc-200 font-semibold">Итого к получению:</span>
+        <span class="text-zinc-200 font-semibold">Сумма с процентами:</span>
         <span id="dep-close-total" class="font-mono font-extrabold text-white text-sm tabular-nums"
           >0 ₽</span
         >
       </div>
     </div>
 
+    <div class="grid grid-cols-2 gap-2 text-xs text-zinc-400 mb-4">
+      <label
+        >Дата выплаты<input
+          type="date"
+          id="dep-paid-date"
+          class="w-full bg-white/5 rounded-xl h-11 text-white p-2 mt-1"
+      /></label>
+      <label
+        >Последняя выплата, ₽<input
+          inputmode="decimal"
+          id="dep-paid-amount"
+          class="w-full bg-white/5 rounded-xl h-11 text-white p-2 mt-1"
+      /></label>
+    </div>
     <!-- Кнопки действий -->
     <div class="flex items-center gap-2">
       <button

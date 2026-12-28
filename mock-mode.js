@@ -32,6 +32,9 @@
     deposits: [
       {
         id: 'dep-1',
+        ownerUid: 'mock-user-preview-123',
+        ownerName: 'Алексей',
+        interestPayments: [{ date: '2026-07-10', amount: 119000 }],
         name: 'Сбер Накопительный',
         bank: 'Сбербанк',
         amount: 1500000,
@@ -43,6 +46,9 @@
       },
       {
         id: 'dep-2',
+        ownerUid: 'mock-user-preview-456',
+        ownerName: 'Мария',
+        interestPayments: [{ date: '2026-08-01', amount: 34500 }],
         name: 'Т-Банк Максимум',
         bank: 'Т-Банк',
         amount: 450000,
@@ -295,6 +301,12 @@
       if (typeof window.renderSavingsAccounts === 'function') window.renderSavingsAccounts();
       if (typeof window.renderCapitalOverview === 'function') window.renderCapitalOverview();
 
+      window.initMarketRatesModule().then(() => {
+        if (summaryMode === 'income') window.openDepositIncome();
+        if (summaryMode === 'rates') window.openMarketRatesModal();
+        if (summaryMode === 'edit') window.openEditDepModal('dep-1');
+        if (summaryMode === 'ai') window.openGeminiSetupModal();
+      });
       if (urlParams.get('openDepositForm') === '1') {
         const formContainer = document.getElementById('deposit-form-container');
         if (formContainer) formContainer.classList.remove('hidden');

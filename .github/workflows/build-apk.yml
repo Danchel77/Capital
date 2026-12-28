@@ -35,15 +35,7 @@ jobs:
       - name: 5. Синхронизация Android и подготовка постоянного Keystore
         run: |
           # 1. Подготовка чистой папки веб-ассетов www
-          rm -rf www
-          mkdir -p www
-          cp -f index.html www/index.html
-          cp -f *.js www/ 2>/dev/null || true
-          cp -f *.css www/ 2>/dev/null || true
-          cp -f *.json www/ 2>/dev/null || true
-          cp -f *.svg www/ 2>/dev/null || true
-          if [ -d "public" ]; then cp -r public/* www/ 2>/dev/null || true; fi
-
+          npm run build:www
           if [ ! -f "www/index.html" ]; then
             echo "Критическая ошибка: www/index.html не найден!"
             exit 1
@@ -54,24 +46,8 @@ jobs:
 
           # 2. Подготовка постоянного Keystore подписи (один постоянный ключ для всего проекта)
           mkdir -p ~/.android
-          if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
-            echo "Использование ключа из GitHub Secrets (KEYSTORE_BASE64)..."
-            echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > debug.keystore
-            cp debug.keystore ~/.android/debug.keystore
-          elif [ -f "debug.keystore" ]; then
-            echo "Использование постоянного debug.keystore из репозитория..."
-            cp debug.keystore ~/.android/debug.keystore
-          else
-            echo "Внимание: debug.keystore не найден в репозитории. Создаем постоянный ключ..."
-            keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=FamilyBudget Debug,O=App,C=RU"
-            cp debug.keystore ~/.android/debug.keystore
-            # Автоматически сохраняем ключ в репозиторий GitHub навсегда
-            git config --global user.name "github-actions[bot]"
-            git config --global user.email "github-actions[bot]@users.noreply.github.com"
-            git add debug.keystore
-            git commit -m "chore: persist permanent debug.keystore for Google Auth" || true
-            git push origin HEAD || echo "Не удалось сделать git push (проверьте права токена), но ключ сохранен в артефакты"
-          fi
+          test -n "${{ secrets.KEYSTORE_BASE64 }}" || { echo "Не задан KEYSTORE_BASE64"; exit 1; }
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > ~/.android/debug.keystore
 
           # 3. Инициализация платформы Android
           # Если папка android неполная (нет build.gradle), пересоздаем ее через Capacitor
@@ -161,7 +137,6 @@ jobs:
 
           # Гарантируем явную привязку debug.keystore в signingConfigs app/build.gradle
           mkdir -p ~/.android
-          cp debug.keystore ~/.android/debug.keystore 2>/dev/null || true
           mkdir -p android/app
           cp ~/.android/debug.keystore android/app/debug.keystore
 
@@ -215,14 +190,6 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: 9. Сохранение файла ключа подписи (debug.keystore) в артефакты
-        uses: actions/upload-artifact@v4
-        with:
-          name: debug-keystore
-          path: debug.keystore
-          if-no-files-found: ignore
-          retention-days: 90
-
       - name: 10. Определение версии приложения
         id: get_version
         run: |
@@ -243,11 +210,9 @@ jobs:
           tag_name: v${{ steps.get_version.outputs.APP_VERSION }}
           name: "Family Budget v${{ steps.get_version.outputs.APP_VERSION }}"
           body: |
-            - **Продвинутый сеточный парсер выписок:** единое ядро распознавания табличных и многострочных PDF/Excel/1C выписок банков РФ (Сбер, Т-Банк, Яндекс Пэй, Газпромбанк, Озон Банк и универсальный режим).
-            - **Автоматический учет трат по пуш-уведомлениям:** фоновый перехват и мгновенная запись банковских операций.
-            - **Встроенный просмотрщик PDF для APK:** удобный нативный просмотр выписок на холсте с пагинацией и масштабированием прямо внутри приложения.
-            - **Улучшенная очистка мерчантов:** точное определение брендов без остаточных артефактов и служебных слов банка.
-            - **Оптимизация производительности и стабильности.**
+            - Доход по вкладам за год, выплаты и налоговый порог по членам семьи.
+            - Обновлённый каталог ставок с ВБ Банком и уточнённые котировки MOEX.
+            - Поддержка Firebase AI Logic и единый формат процентов.
           draft: false
           prerelease: false
           files: FamilyBudget.apk
@@ -258,6 +223,7 @@ jobs:
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch'
         with:
           tag_name: latest
+          make_latest: false
           name: "Family Budget Android App (Latest Build)"
           body: "Последняя актуальная сборка приложения «Бюджет» (v${{ steps.get_version.outputs.APP_VERSION }})."
           draft: false
