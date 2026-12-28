@@ -305,6 +305,7 @@
         if (summaryMode === 'income') window.openDepositIncome();
         if (summaryMode === 'rates') window.openMarketRatesModal();
         if (summaryMode === 'edit') window.openEditDepModal('dep-1');
+        if (summaryMode === 'import') window.openPdfInfoModal();
         if (summaryMode === 'ai') window.openGeminiSetupModal();
       });
       if (urlParams.get('openDepositForm') === '1') {

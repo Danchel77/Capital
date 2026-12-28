@@ -2,7 +2,7 @@
    Семейный Бюджет — Service Worker (Offline-First)
    ========================================== */
 
-const CACHE_NAME = 'budget-pwa-v99';
+const CACHE_NAME = 'budget-pwa-v100';
 
 const STATIC_SHELL = [
   './',
@@ -117,6 +117,8 @@ self.addEventListener('fetch', event => {
     url.hostname.includes('identitytoolkit.googleapis.com') ||
     url.hostname.includes('securetoken.googleapis.com') ||
     url.hostname.includes('firebaseinstallations.googleapis.com') ||
+    url.hostname === 'firebaseappcheck.googleapis.com' ||
+    url.pathname.startsWith('/recaptcha/') ||
     url.hostname === 'iss.moex.com' ||
     url.hostname === 'api.github.com' ||
     url.hostname === 'raw.githubusercontent.com' ||

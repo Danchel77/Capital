@@ -1116,7 +1116,7 @@ setInterval(
 );
 
 // ==========================================
-// Умный финансовый совет дня (Gemini Insight)
+// Локальная сводка бюджета
 // ==========================================
 function dismissDailyInsight() {
   const card = document.getElementById('budget-insight-card');
@@ -1149,24 +1149,13 @@ async function initDailyInsight() {
     return;
   }
 
-  // 2. Проверяем кэшированный совет за сегодня
-  let cachedDate = null;
-  let cachedText = null;
+  // Старый общий кэш мог показывать данные другого аккаунта на этом устройстве.
   try {
-    cachedDate = localStorage.getItem('budget_daily_insight_date');
-    cachedText = localStorage.getItem('budget_daily_insight_text');
-  } catch (_e) {
-    /* ignore */
+    localStorage.removeItem('budget_daily_insight_date');
+    localStorage.removeItem('budget_daily_insight_text');
+  } catch {
+    /* Хранилище недоступно */
   }
-
-  if (cachedDate === todayStr && cachedText) {
-    textEl.innerText = cachedText;
-    card.classList.remove('hidden');
-    if (typeof lucide !== 'undefined') lucide.createIcons();
-    return;
-  }
-
-  // 3. Собираем сводные финансовые данные для генерации
   const today = new Date();
   const targetYear = today.getFullYear();
   const targetMonth = today.getMonth();
@@ -1193,72 +1182,9 @@ async function initDailyInsight() {
       ? getUpcomingBills(14, today)
       : { items: [], totalAmount: 0 };
 
-  const totalCapital = typeof getTotalCapitalValue === 'function' ? getTotalCapitalValue() : 0;
-
-  // Вклады: ближайший к закрытию
-  const activeDeposits = (Cache?.deposits || []).filter(d => !d.isClosed);
-  let depositsHint = 'активных вкладов нет';
-  if (activeDeposits.length > 0) {
-    activeDeposits.sort((a, b) => (a.endDate || 0) - (b.endDate || 0));
-    const nextDep = activeDeposits[0];
-    const daysLeft = nextDep.endDate
-      ? Math.ceil((nextDep.endDate - Date.now()) / (24 * 60 * 60 * 1000))
-      : null;
-    depositsHint =
-      daysLeft !== null
-        ? `вклад «${nextDep.name || 'Вклад'}» на ${formatMoney(nextDep.amount)} закроется через ${daysLeft} дн.`
-        : `${activeDeposits.length} активных вкладов на сумму ${formatMoney(totalCapital)}`;
-  }
-
-  // Цели: первая активная
-  const goals = Cache?.goals || [];
-  let mainGoalHint = 'цели не заданы';
-  if (goals.length > 0) {
-    const g = goals[0];
-    mainGoalHint = `цель «${g.name}» (план: ${formatMoney(g.target)})`;
-  }
-
-  // 4. Попытка сгенерировать через Gemini
-  let aiText = null;
-  if (window.GeminiService && typeof window.GeminiService.generateDailyInsight === 'function') {
-    try {
-      aiText = await window.GeminiService.generateDailyInsight({
-        delta,
-        income: monthlyIncome,
-        expense: monthlySpent,
-        upcomingBillsSum,
-        upcomingBillsCount: upcomingBills.length,
-        totalCapital,
-        depositsHint,
-        mainGoalHint,
-      });
-    } catch (_e) {
-      /* ignore */
-    }
-  }
-
-  // Если AI вернул ответ — используем его
-  if (aiText && typeof aiText === 'string' && aiText.trim().length > 10) {
-    cachedText = aiText.trim();
-  } else {
-    // Детерминированный fallback
-    if (upcomingBills.length > 0) {
-      cachedText = `На ближайшие 14 дней запланированы обязательные платежи на ${formatMoney(upcomingBillsSum)}. Держите сумму доступной к списанию.`;
-    } else if (delta > 0) {
-      cachedText = `Текущий свободный остаток месяца составляет +${formatMoney(delta)}. Средства работают на ваши финансовые цели.`;
-    } else {
-      cachedText = `Капитал семьи составляет ${formatMoney(totalCapital)}. Все вклады и активы синхронизированы в реальном времени.`;
-    }
-  }
-
-  try {
-    localStorage.setItem('budget_daily_insight_date', todayStr);
-    localStorage.setItem('budget_daily_insight_text', cachedText);
-  } catch (_e) {
-    /* ignore */
-  }
-
-  textEl.innerText = cachedText;
+  textEl.innerText = upcomingBills.length
+    ? `Обязательные платежи на ближайшие 14 дней — ${formatMoney(upcomingBillsSum)}.`
+    : `Разница между доходами и расходами за месяц — ${formatMoney(delta)}.`;
   card.classList.remove('hidden');
   if (typeof lucide !== 'undefined') lucide.createIcons();
 }

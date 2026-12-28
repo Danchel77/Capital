@@ -15,8 +15,8 @@
           <i data-lucide="bot" class="w-4 h-4"></i>
         </div>
         <div>
-          <h3 class="text-base font-bold text-white">Помощник Gemini</h3>
-          <p class="text-xs text-zinc-500 mt-0.5">Очистка и распознавание выписок</p>
+          <h3 class="text-base font-bold text-white">Проверка Gemini</h3>
+          <p class="text-xs text-zinc-500 mt-0.5">Firebase AI Logic</p>
         </div>
       </div>
       <button
@@ -32,24 +32,17 @@
     <div class="space-y-3 text-xs leading-relaxed text-zinc-300">
       <p id="gemini-test-result" role="status"></p>
       <p>
-        При импорте с ИИ описания и суммы операций передаются в Gemini через Firebase. Включить
-        обработку можно в окне импорта. Без связи работают локальные правила.
+        Приложение разбирает выписки и считает сводки на устройстве. Финансовые данные в Gemini не
+        передаются.
       </p>
-      <label class="flex items-center justify-between gap-3 py-2"
-        ><span>Совет дня по сводке доходов, трат и капитала</span
-        ><input
-          id="gemini-insights"
-          type="checkbox"
-          class="w-5 h-5 shrink-0"
-          onchange="
-            localStorage.setItem(
-              'capital_ai_insights_' + window.auth.currentUser.uid,
-              String(this.checked)
-            )
-          "
-      /></label>
+      <p>
+        Кнопка отправит в Gemini только фразу «Ответь OK». Для проверки приложения Google использует
+        reCAPTCHA.
+      </p>
       <button
-        class="w-full rounded-xl h-11 bg-white text-black font-semibold"
+        id="gemini-test-btn"
+        type="button"
+        class="w-full rounded-xl h-11 bg-white text-black font-semibold disabled:opacity-50"
         onclick="testGeminiConnection(this)"
       >
         Проверить соединение

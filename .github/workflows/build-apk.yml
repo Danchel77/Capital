@@ -210,9 +210,9 @@ jobs:
           tag_name: v${{ steps.get_version.outputs.APP_VERSION }}
           name: "Family Budget v${{ steps.get_version.outputs.APP_VERSION }}"
           body: |
-            - Доход по вкладам за год, выплаты и налоговый порог по членам семьи.
-            - Обновлённый каталог ставок с ВБ Банком и уточнённые котировки MOEX.
-            - Поддержка Firebase AI Logic и единый формат процентов.
+            - Приложение разбирает выписки, ищет дубли и считает сводки на устройстве.
+            - Финансовые данные больше не передаются в Gemini даже при старых включённых настройках.
+            - Проверка Gemini доступна в веб-версии по отдельной кнопке с тестовой фразой.
           draft: false
           prerelease: false
           files: FamilyBudget.apk

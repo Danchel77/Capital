@@ -4,7 +4,10 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const { parseKeyRates } = require('./update-market-rates.cjs');
 const ctx = vm.createContext({
-  window: { auth: { currentUser: { uid: 'demo' } } },
+  window: {
+    location: { origin: 'https://danchel77.github.io' },
+    auth: { currentUser: { uid: 'demo' } },
+  },
   navigator: { onLine: true },
 });
 for (const file of ['deposit-income.js', 'moex-service.js', 'gemini-service.js'])
@@ -75,14 +78,16 @@ test('MOEX resolves named columns, board and previous price', () => {
   assert.equal(q.price, 2.1);
   assert.equal(ctx.parseMoexQuote(data, 'Y'), null);
 });
-test('Firebase AI falls back on unavailable model only', async () => {
+test('Gemini sends only a fixed test message, including on fallback', async () => {
   const service = ctx.window.GeminiService;
   const calls = [];
   service.connection = Promise.resolve({
     ai: {},
+    verify: async () => ({ token: 'test' }),
     sdk: {
       getGenerativeModel: (_, options) => ({
-        generateContent: async () => {
+        generateContent: async message => {
+          assert.equal(message, 'Ответь OK');
           calls.push(options.model);
           if (calls.length === 1) throw Error('404');
           return { response: { text: () => 'OK' } };
@@ -90,7 +95,10 @@ test('Firebase AI falls back on unavailable model only', async () => {
       }),
     },
   });
-  assert.equal(await service.testConnection(), 'gemini-3.5-flash-lite');
+  assert.equal(
+    await service.testConnection({ rawDetails: 'НЕ ОТПРАВЛЯТЬ', amount: 1234 }),
+    'gemini-3.5-flash-lite'
+  );
   assert.equal(calls.length, 2);
 });
 test('Newest valid catalogue wins, including WB under default filters', async () => {
@@ -131,4 +139,65 @@ test('Newest valid catalogue wins, including WB under default filters', async ()
   remote = snapshot(0, -1);
   await market.fetchLiveBankOffers();
   assert.equal(market.getBestDepositOffer().rate, 14);
+});
+test('Invalid App Check token or unsupported origin blocks the model request', async () => {
+  const service = ctx.window.GeminiService;
+  let sent = false;
+  service.connection = Promise.resolve({
+    verify: async () => ({ token: 'dummy', error: Error('invalid') }),
+    sdk: {
+      getGenerativeModel() {
+        sent = true;
+      },
+    },
+  });
+  await assert.rejects(service.testConnection(), /App Check failed/);
+  ctx.window.location.origin = 'https://localhost';
+  try {
+    await assert.rejects(service.testConnection(), /signed-in web app/);
+  } finally {
+    ctx.window.location.origin = 'https://danchel77.github.io';
+  }
+  assert.equal(sent, false);
+});
+test('Import and daily summary have no Gemini integration, even with old preferences', () => {
+  for (const file of ['app.js', 'statement-parser.js', 'ui-tools.js', 'default-rules.js']) {
+    const code = fs.readFileSync(file, 'utf8');
+    assert.doesNotMatch(
+      code,
+      /GeminiService|generateContent|useAiForStatements|capital_ai_insights_|budget_use_ai_statements|generativelanguage.googleapis.com/i
+    );
+  }
+  const sandbox = vm.createContext({
+    window: { addEventListener() {}, Cache: { settings: { useAiForStatements: true } } },
+    document: {
+      getElementById() {
+        return null;
+      },
+      addEventListener() {},
+    },
+    fetch: () => assert.fail('unexpected network'),
+  });
+  for (const file of ['default-rules.js', 'statement-parser.js'])
+    vm.runInContext(fs.readFileSync(file, 'utf8'), sandbox);
+  const tx = {
+    merchant: 'Пятерочка',
+    amount: 1234.56,
+    date: '2026-03-01',
+    type: 'Расход',
+    _id: 'test1',
+    sourceFile: 'March.pdf',
+  };
+  assert.equal(
+    sandbox.window.StatementCategorizer.categorize(tx.merchant, 'MCC 5411', tx.type),
+    'Продукты'
+  );
+  const dup = sandbox.window.checkTransactionDuplicateWithDetails(tx, {
+    seenInBatch: [{ ...tx, _id: 'test2' }],
+  });
+  assert.equal(dup.isDuplicate, false);
+  const overlap = sandbox.window.checkTransactionDuplicateWithDetails(tx, {
+    seenInBatch: [{ ...tx, _id: 'test3', sourceFile: 'Spring.pdf' }],
+  });
+  assert.equal(overlap.isDuplicate, true);
 });

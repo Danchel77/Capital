@@ -323,20 +323,12 @@ async function loadUserSettings(user) {
       settings.enableNotifications !== undefined ? settings.enableNotifications : false;
     const notificationTime = settings.notificationTime || '10:00';
     window.hasLegacyGeminiKey = !!settings.geminiApiKey;
-    const useAiForStatements =
-      settings.useAiForStatements !== undefined
-        ? settings.useAiForStatements
-        : typeof localStorage !== 'undefined'
-          ? localStorage.getItem('budget_use_ai_statements') === 'true'
-          : false;
-
     if (!Cache) Cache = {};
     if (!Cache.settings) Cache.settings = {};
     Cache.settings.showBroker = showBroker;
     Cache.settings.showPdfInfo = showPdfInfo;
     Cache.settings.enableNotifications = enableNotifications;
     Cache.settings.notificationTime = notificationTime;
-    Cache.settings.useAiForStatements = useAiForStatements;
 
     // Загружаем профиль пользователя
     const rawName =
@@ -1952,14 +1944,14 @@ function openSubModalFromProfile(type) {
 }
 
 function renderGeminiSettingsUI() {
-  document.getElementById('gemini-insights').disabled = !window.auth?.currentUser;
   document.getElementById('gemini-clear-btn').hidden = !(
     window.hasLegacyGeminiKey || localStorage.getItem('budget_gemini_api_key')
   );
-  document.getElementById('gemini-insights').checked =
-    localStorage.getItem('capital_ai_insights_' + window.auth?.currentUser?.uid) === 'true';
-  document.getElementById('gemini-test-result').textContent =
-    'Firebase AI Logic · ' + window.GeminiService.primaryModel;
+  const canTest = window.GeminiService.canTest;
+  document.getElementById('gemini-test-btn').disabled = !canTest;
+  document.getElementById('gemini-test-result').textContent = canTest
+    ? 'Firebase AI Logic · ' + window.GeminiService.primaryModel
+    : 'Для проверки откройте danchel77.github.io/Capital/ в браузере и войдите в аккаунт.';
 }
 async function testGeminiConnection(btn) {
   const status = document.getElementById('gemini-test-result');
@@ -2006,78 +1998,6 @@ async function deleteGeminiApiKey() {
   }
 }
 
-async function toggleStatementAiSetting(enable) {
-  if (!window.Cache) window.Cache = {};
-  if (!window.Cache.settings) window.Cache.settings = {};
-  window.Cache.settings.useAiForStatements = !!enable;
-
-  if (typeof localStorage !== 'undefined') {
-    localStorage.setItem('budget_use_ai_statements', enable ? 'true' : 'false');
-  }
-
-  const user = window.auth?.currentUser;
-  if (user && window.db) {
-    try {
-      await window.db
-        .collection('users')
-        .doc(user.uid)
-        .set({ settings: { useAiForStatements: !!enable } }, { merge: true });
-    } catch (e) {
-      console.warn('Could not persist useAiForStatements:', e);
-    }
-  }
-
-  if (enable && (!window.GeminiService || !window.GeminiService.isAvailable())) {
-    if (typeof showToast === 'function') {
-      showToast('Нет подключения к Gemini. Применим правила банка', true);
-    }
-  }
-}
-
-let _aiTooltipCloseHandler = null;
-
-function toggleStatementAiInfoTooltip(event) {
-  if (event) {
-    event.stopPropagation();
-    event.preventDefault();
-  }
-  const box = document.getElementById('statement-ai-info-box');
-  if (!box) return;
-
-  const isHidden = box.classList.contains('hidden');
-
-  if (_aiTooltipCloseHandler) {
-    document.removeEventListener('click', _aiTooltipCloseHandler, true);
-    document.removeEventListener('touchstart', _aiTooltipCloseHandler, true);
-    _aiTooltipCloseHandler = null;
-  }
-
-  if (isHidden) {
-    box.classList.remove('hidden');
-    if (typeof lucide !== 'undefined') lucide.createIcons({ root: box });
-
-    _aiTooltipCloseHandler = function (e) {
-      const btn =
-        event?.currentTarget || document.querySelector('[onclick*="toggleStatementAiInfoTooltip"]');
-      if (box && !box.contains(e.target) && (!btn || !btn.contains(e.target))) {
-        box.classList.add('hidden');
-        document.removeEventListener('click', _aiTooltipCloseHandler, true);
-        document.removeEventListener('touchstart', _aiTooltipCloseHandler, true);
-        _aiTooltipCloseHandler = null;
-      }
-    };
-
-    setTimeout(() => {
-      if (_aiTooltipCloseHandler) {
-        document.addEventListener('click', _aiTooltipCloseHandler, true);
-        document.addEventListener('touchstart', _aiTooltipCloseHandler, true);
-      }
-    }, 20);
-  } else {
-    box.classList.add('hidden');
-  }
-}
-
 function openGeminiSetupModal() {
   const dialog = document.getElementById('gemini-setup-dialog');
   if (dialog) {
@@ -2098,8 +2018,6 @@ window.closeGeminiSetupModal = closeGeminiSetupModal;
 window.renderGeminiSettingsUI = renderGeminiSettingsUI;
 
 window.deleteGeminiApiKey = deleteGeminiApiKey;
-window.toggleStatementAiSetting = toggleStatementAiSetting;
-window.toggleStatementAiInfoTooltip = toggleStatementAiInfoTooltip;
 
 // ==========================================
 // Global Scope Exports
